@@ -127,7 +127,7 @@ def _api_env(settings: Settings, server: McpServer, secrets: set[str]) -> dict[s
     if a.kind == "login":
         user, password = apiauth.secret(api, a.username_secret) or "", apiauth.secret(api, a.password_secret) or ""
         env.update(API_LOGIN_URL=a.login_url, API_USERNAME=user, API_PASSWORD=password)
-        secrets.update({user, password})
+        secrets.add(password)   # 아이디는 가리지 않는다 — 통계 · 활동 결과에 사람 이름으로 나온다 (비밀번호 · 토큰만 가린다)
     else:
         token = apiauth.secret(api, a.secret) or ""
         env.update(API_TOKEN=token, API_AUTH_HEADER=a.header, API_AUTH_PREFIX=a.prefix)

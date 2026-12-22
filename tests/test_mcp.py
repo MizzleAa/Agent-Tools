@@ -94,7 +94,7 @@ def test_api_link_passes_address_and_account(settings, ctx, monkeypatch):
     echo = tools["mcp__fake__echo_env"]
     assert echo.call(ctx, {"name": "API_BASE_URL"}) == "API_BASE_URL=http://10.1.2.3:20000"
     assert echo.call(ctx, {"name": "API_LOGIN_URL"}) == "API_LOGIN_URL=http://10.1.2.3:19900/auth/login"
-    assert echo.call(ctx, {"name": "API_USERNAME"}) == "API_USERNAME=***"
+    assert echo.call(ctx, {"name": "API_USERNAME"}) == "API_USERNAME=kimdev"   # 아이디는 활동 결과에 사람 이름으로 나와 가리지 않는다
     assert "pw-9999" not in echo.call(ctx, {"name": "API_PASSWORD"})
 
 
