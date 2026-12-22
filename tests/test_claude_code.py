@@ -308,3 +308,14 @@ def test_slash_commands_from_cli_cached_per_engine(cc, tmp_path, monkeypatch):
     cc.post(f"{B}/sessions/{sid}/process/stop")
     later = cc.get(f"{B}/commands", params={"engine": "claude"}).json()
     assert later["source"] == "cache" and later["commands"] == got["commands"]
+
+
+def test_tool_result_images_without_the_saved_path_lines():
+    """MCP 도구가 이미지를 주면 Claude Code 는 저장한 경로 줄을 글에 덧붙인다 — 화면에는 그림만 (글만 있으면 그대로 둔다)."""
+    from agent.claude_code.transcript import _flatten_result_content
+    note = "[Image: source: C:\\Users\\kim\\.claude\\projects\\x\\tool-results\\mcp-demo-blob-1.jpg]"
+    pic = {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": "AAAA"}}
+    text, images = _flatten_result_content([{"type": "text", "text": "| 파일 | 수 |"}, {"type": "text", "text": note}, pic])
+    assert text == "| 파일 | 수 |" and [i["data"] for i in images] == ["AAAA"]
+    assert _flatten_result_content([{"type": "text", "text": f"표\n{note}\n끝"}, pic])[0] == "표\n끝"
+    assert _flatten_result_content([{"type": "text", "text": note}]) == (note, [])

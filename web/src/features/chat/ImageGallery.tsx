@@ -7,7 +7,7 @@ import { ImageViewer, type ViewItem } from '@/ui/ImageViewer';
 import { type ImageEntry, imageUrl } from './turnModel';
 
 const PAGE = 12;   // 한 번에 그리는 썸네일 수 (많으면 '더 보기')
-const FEW = 4;     // 이만큼까지는 크게 (라벨을 그린 이미지가 격자에서도 보이게)
+const FEW = 4;     // 이만큼까지는 크게 · 선명하게 (라벨을 그린 이미지는 격자에서도 글자가 읽히게)
 
 export function ImageGallery({ runId, images }: { runId: string; images: ImageEntry[] }) {
   const [shown, setShown] = useState(PAGE);
@@ -25,7 +25,7 @@ export function ImageGallery({ runId, images }: { runId: string; images: ImageEn
       </div>
       <div className={`img-grid${images.length <= FEW ? ' few' : ''}`}>
         {images.slice(0, shown).map((im, i) => (
-          <ImageCard key={`${im.id}-${i}`} runId={runId} image={im} index={i + 1} onOpen={() => setOpen(viewable.indexOf(im))} />
+          <ImageCard key={`${im.id}-${i}`} runId={runId} image={im} index={i + 1} sharp={images.length <= FEW} onOpen={() => setOpen(viewable.indexOf(im))} />
         ))}
       </div>
       {images.length > shown && (
@@ -40,8 +40,9 @@ export function ImageGallery({ runId, images }: { runId: string; images: ImageEn
   );
 }
 
-function ImageCard({ runId, image, index, onOpen }: { runId: string; image: ImageEntry; index: number; onOpen: () => void }) {
+function ImageCard({ runId, image, index, sharp, onOpen }: { runId: string; image: ImageEntry; index: number; sharp: boolean; onOpen: () => void }) {
   const [broken, setBroken] = useState(false);
+  const [size, setSize] = useState<'view' | 'thumb'>(sharp ? 'view' : 'thumb');   // 보관 기간이 지나 원본이 지워졌으면 썸네일로
   const failed = !image.ok || broken;
   const reason = !image.ok ? image.reason : '저장해 둔 이미지를 불러오지 못함';
   return (
@@ -54,8 +55,8 @@ function ImageCard({ runId, image, index, onOpen }: { runId: string; image: Imag
         </div>
       ) : (
         <button type="button" className="img-thumb" onClick={onOpen} aria-label={`${image.label} 크게 보기`}>
-          <img src={imageUrl(runId, image.id, 'thumb')} alt={image.label} loading="lazy" decoding="async"
-            onError={() => setBroken(true)} />
+          <img src={imageUrl(runId, image.id, size)} alt={image.label} loading="lazy" decoding="async"
+            onError={() => (size === 'view' ? setSize('thumb') : setBroken(true))} />
         </button>
       )}
       <figcaption>

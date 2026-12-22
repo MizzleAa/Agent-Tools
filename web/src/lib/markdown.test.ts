@@ -11,6 +11,15 @@ describe('parseMarkdown', () => {
     expect(table.t === 'table' && table.rows).toEqual([['1', '저장']]);
   });
 
+  it('이 PC 의 파일을 가리키는 링크는 이름만 보이고 경로는 따로 (브라우저는 file:// 를 열지 못한다)', () => {
+    expect(parseInline('표를 [note.md](file:///C:/work/12%EC%9B%94%20%EC%9E%91%EC%97%85/note.md)에 저장')).toEqual([
+      { t: 'text', v: '표를 ' }, { t: 'file', path: 'C:/work/12월 작업/note.md', label: 'note.md' }, { t: 'text', v: '에 저장' }]);
+    expect(parseInline('[`run.py`](file:///C:/Program Files (x86)/a/run.py#L10-L12)')).toEqual([
+      { t: 'file', path: 'C:/Program Files (x86)/a/run.py#L10-L12', label: 'run.py' }]);
+    expect(parseInline('[깨진 글자](file:///home/a%ZZ.txt)')).toEqual([{ t: 'file', path: '/home/a%ZZ.txt', label: '깨진 글자' }]);
+    expect(parseInline('[다른 주소](javascript:alert(1))')).toEqual([{ t: 'text', v: '[다른 주소](javascript:alert(1))' }]);
+  });
+
   it('HTML 은 해석하지 않고 글자 그대로 둔다', () => {
     const [p] = parseMarkdown('<img src=x onerror=alert(1)>');
     expect(p).toEqual({ t: 'p', lines: ['<img src=x onerror=alert(1)>'] });

@@ -76,6 +76,14 @@ def test_secret_env_is_passed_but_masked(settings, ctx, monkeypatch):
     assert "tok-12345-secret" not in out and "***" in out      # 서버가 되돌려 보내도 모델에게는 가린다
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows 글꼴 폴더")
+def test_server_can_find_the_windows_fonts(settings, ctx):
+    """MCP SDK 는 환경변수를 조금만 물려준다 — WINDIR 이 없으면 Pillow 가 글꼴을 못 찾아 한글 이름표가 네모로 나온다."""
+    settings.mcp_servers = [fake()]
+    echo = mcp.tools_for(settings, ["mcp__fake__echo_env"])[0]["mcp__fake__echo_env"]
+    assert (Path(echo.call(ctx, {"name": "WINDIR"}).partition("=")[2]) / "Fonts").is_dir()
+
+
 def test_images_go_to_the_chat_and_only_words_to_the_model(settings, ctx):
     settings.mcp_servers = [fake()]
     tool = mcp.tools_for(settings, ["mcp__fake__show_items"])[0]["mcp__fake__show_items"]

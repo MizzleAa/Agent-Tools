@@ -14,6 +14,7 @@ function InlineNode({ node }: { node: Inline }) {
     case 'strong': return <strong>{node.c.map((c, i) => <InlineNode key={i} node={c} />)}</strong>;
     case 'em': return <em>{node.v}</em>;
     case 'link': return <a href={node.href} target="_blank" rel="noopener noreferrer">{node.label}</a>;
+    case 'file': return <code className="inline" title={node.path}>{node.label}</code>;
   }
 }
 

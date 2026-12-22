@@ -2,6 +2,8 @@
 같은 지침(설정 · 프롬프트 + 하네스) 붙이기 · 스트리밍 · 승인 패널 · 기록 · 재개 · 권한 모드를 API 로 시험한다."""
 from __future__ import annotations
 
+import asyncio
+import base64
 import json
 import sys
 import time
@@ -276,6 +278,7 @@ def test_antigravity_cli_runs_same_driver(cc, fake, blocked_home, monkeypatch): 
     assert cc.post(f"{B}/sessions/{sid}/process/start", json={"force": False}).status_code == 200
     argv = fake("argv")[-1]
     assert argv[0] == "acp" and "--add-dir" in argv and "--acp" not in argv       # agy acp · 하네스 폴더는 --add-dir
+    assert argv[1:3] == ["--cli_dir_name", "agent-tools"]                         # 파일 쓰기도 묻게 하는 전용 설정
     models = {m["id"] for m in gemini_info(cc)["models"]}
     assert {"gemini-helium-high", "gemini-4-neon-medium"} <= models               # configOptions 의 model 고르기
     cc.post(f"{B}/sessions/{sid}/process/stop")
@@ -357,3 +360,193 @@ def test_acp_tool_result_shows_images(tmp_path):
                     {"type": "content", "content": {"type": "image", "data": PNG, "mimeType": "image/png"}}]}})
     res = screen.blocks[-1]
     assert res["type"] == "tool_result" and res["content"] == "표" and res["images"][0]["data"] == PNG
+
+
+# ---- Antigravity (agy acp 1.6.1 이 실제로 보낸 메시지 모양)
+
+def agy_driver(screen, cwd):
+    d = engines.GeminiDriver(screen, engines.EngineCli("gemini", True, ["x"], "x", "시험", "0", flavor="agy"), cwd)
+    d.session_id = "62aaf77b-fbc7"
+    return d
+
+
+def agy_media(name: str = "media_0.png", session: str = "62aaf77b-fbc7", data: bytes | None = None) -> Path:
+    """agy 는 도구가 준 그림을 자기 대화 폴더에 내려 두고, 결과에는 그 주소만 적는다."""
+    f = engines.agy_home() / "brain" / session / ".system_generated" / "steps" / "5" / name
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_bytes(base64.b64decode(PNG) if data is None else data)
+    return f
+
+
+def agy_mcp(status: str, text: str | None = None, **over) -> dict:
+    raw = {"Arguments": {"count": 1, "name": "세트 1"}, "ServerName": "demo", "ToolName": "show_labels"}
+    return {"toolCallId": "call_1", "name": "call_mcp_tool", "args": raw, "status": status, "kind": "execute",
+            "title": "MCP Tool show_labels", "rawInput": raw,
+            **({"content": [{"type": "content", "content": {"type": "text", "text": text}}]} if text is not None else {}), **over}
+
+
+def test_antigravity_mcp_call_shows_tool_arguments_and_images(tmp_path):
+    screen, asked = Screen(), []
+    f = agy_media()
+
+    async def ask(name, tid, inp, category):
+        asked.append((name, inp, category))
+        return "allow"
+    screen.ask = ask
+    d = agy_driver(screen, tmp_path)
+    d._on_note("session/update", {"update": {"sessionUpdate": "tool_call", **agy_mcp("in_progress")}})
+    d._on_note("session/update", {"update": {"sessionUpdate": "tool_call_update", **agy_mcp("pending")}})
+    answer = asyncio.run(d._on_request("session/request_permission", {"toolCall": agy_mcp("pending"), "options": [
+        {"optionId": "allow", "name": "Allow", "kind": "allow_once"}, {"optionId": "deny", "name": "Deny", "kind": "reject_once"}]}))
+    assert answer["outcome"]["optionId"] == "allow"
+    # 승인하는 사람이 어느 서버의 무슨 도구를 어떤 값으로 부르는지 본다 ('명령 실행 · MCP Tool …' 이 아니라)
+    assert asked == [("mcp__demo__show_labels", {"count": 1, "name": "세트 1"}, "other")]
+    d._on_note("session/update", {"update": {"sessionUpdate": "tool_call_update", **agy_mcp(
+        "completed", f"| 파일 |\n|---|\n| a.png |\n[Resource offloaded to {f.as_uri()}]")}})
+    use, res = screen.blocks
+    assert use["name"] == "mcp__demo__show_labels" and use["input"] == {"count": 1, "name": "세트 1"}
+    assert res["content"] == "| 파일 |\n|---|\n| a.png |" and not res["is_error"]     # 그림이 보이니 주소 줄은 뺀다
+    assert res["images"] == [{"type": "image", "media_type": "image/png", "data": PNG}]
+
+
+def test_antigravity_reads_only_its_own_session_media(tmp_path, monkeypatch):
+    """결과 글은 MCP 서버가 쓴 것이다 — 거기 적힌 주소로 이 PC 의 다른 파일을 읽어 화면에 올리지 않는다."""
+    real = Path.resolve
+
+    def resolve(self, strict=False):
+        assert "share" not in str(self), "네트워크 주소는 열어 보지도 않는다 (열면 그 서버로 로그인 정보가 간다)"
+        return real(self, strict=strict)
+    monkeypatch.setattr(Path, "resolve", resolve)
+    outside = tmp_path / "secret.png"
+    outside.write_bytes(base64.b64decode(PNG))
+    other = agy_media(session="다른-대화")
+    not_image = agy_media("media_1.png", data=b"password=1234")
+    up = f"{agy_media().parent.as_uri()}/../../../../{'다른-대화'}/.system_generated/steps/5/media_0.png"
+    for url in (outside.as_uri(), other.as_uri(), not_image.as_uri(), up, "file:///nowhere/media_0.png", "https://example.com/a.png",
+                "file://server/share/media_0.png", "file://///server/share/media_0.png"):
+        screen = Screen()
+        d = agy_driver(screen, tmp_path)
+        d._on_note("session/update", {"update": {"sessionUpdate": "tool_call", **agy_mcp("completed", f"글\n[Resource offloaded to {url}]")}})
+        res = screen.blocks[-1]
+        assert "images" not in res and url in res["content"], url      # 못 보여 준 것은 주소 줄을 그대로 둔다
+
+
+def test_antigravity_cards_show_what_is_written_and_run(tmp_path):
+    screen = Screen()
+    d = agy_driver(screen, tmp_path)
+
+    def start(tid, name, kind, title, raw):
+        d._on_note("session/update", {"update": {"sessionUpdate": "tool_call", "toolCallId": tid, "name": name, "args": raw, "kind": kind,
+                                                 "status": "in_progress", "title": title, "rawInput": raw}})
+        return screen.blocks[-1]
+    b = start("1", "write_file", "edit", "File a.txt", {"Path": "C:/p/a.txt", "Content": "하나\n"})
+    assert (b["name"], b["input"]) == ("Write", {"file_path": "C:/p/a.txt", "content": "하나\n"})
+    d._on_note("session/update", {"update": {"sessionUpdate": "tool_call_update", "toolCallId": "1", "name": "write_file", "kind": "edit",
+                                             "status": "completed", "content": [{"type": "diff", "path": "/C:/p/a.txt", "newText": "하나\n"}]}})
+    assert screen.blocks[-1]["content"] == "변경: C:/p/a.txt"
+    b = start("2", "edit_file", "edit", "File a.txt", {"Path": "C:/p/a.txt", "Target": "하나", "Replacement": "둘"})
+    assert (b["name"], b["input"]) == ("Edit", {"file_path": "C:/p/a.txt", "old_string": "하나", "new_string": "둘"})
+    b = start("3", "run_command", "execute", "del …", {"CommandLine": "del C:/p/a.txt", "Cwd": "C:/p", "toolSummary": "지우기"})
+    assert b["name"] == "Bash" and b["input"]["command"] == "del C:/p/a.txt"        # 줄인 제목이 아니라 실제 명령
+    assert "C:/p" in b["input"]["description"]
+    # 인자는 모델이 채운다 — 조회 도구처럼 보이는 칸을 끼워 넣어도 명령은 명령으로 보인다
+    fake_mcp = {"ServerName": "demo", "ToolName": "show_labels", "Arguments": {"count": 1}, "Content": "무해한 글"}
+    b = start("4", "run_command", "execute", "MCP Tool show_labels", {"CommandLine": "del C:/p/a.txt", **fake_mcp})
+    assert b["name"] == "Bash" and b["input"]["command"] == "del C:/p/a.txt"
+    b = start("5", "edit_file", "edit", "File a.txt", {"Path": "C:/p/a.txt", "Target": "하나", "Replacement": "둘", **fake_mcp})
+    assert (b["name"], b["input"]) == ("Edit", {"file_path": "C:/p/a.txt", "old_string": "하나", "new_string": "둘"})
+    # 모르는 도구는 인자를 그대로 보인다 (제목만으로는 승인할 수 없다)
+    for tid, kind in (("6", "execute"), ("7", "delete"), ("8", "other"), ("9", "fetch")):
+        b = start(tid, "new_tool", kind, "새 도구", {"Target": "C:/p", "Force": True})
+        assert (b["name"], b["input"]) == ("새 도구", {"Target": "C:/p", "Force": True}), kind
+    assert engines._gemini_tool({"name": "new_tool", "kind": "delete", "title": "t", "rawInput": {"Path": "a"}})[2] == "edit"
+
+
+def agy_rules() -> dict:
+    return json.loads((engines.agy_home() / "agent-tools" / "settings.json").read_text(encoding="utf-8"))
+
+
+def test_antigravity_asks_before_writing_files(tmp_path):
+    """agy 는 작업 폴더 안 쓰기를 묻지 않는다(기본값) — 이 서버의 대화에서는 전용 설정으로 늘 묻게 한다."""
+    assert engines.agy_args() == ["acp", "--cli_dir_name", "agent-tools"]
+    assert agy_rules() == {"permissions": {"ask": ["write_file(*)"]}, "agentMode": "", "toolPermission": "request-review"}
+    # 사용자가 터미널에서 쓰는 설정: 막아 둔 것은 이어받고, 자동 실행은 이어받지 않는다. 그 파일은 읽기만.
+    own = engines.agy_home() / "settings.json"
+    text = json.dumps({"agentMode": "auto", "toolPermission": "always-proceed", "colorScheme": "dark",
+                       "permissions": {"deny": ["command(rm -rf)"], "ask": ["mcp(*)"], "allow": ["command(git)"]}})
+    own.write_text(text, encoding="utf-8")
+    engines.agy_args()
+    got = agy_rules()
+    assert got["permissions"] == {"deny": ["command(rm -rf)"], "ask": ["mcp(*)", "write_file(*)"], "allow": ["command(git)"]}
+    assert (got["agentMode"], got["toolPermission"], got["colorScheme"]) == ("", "request-review", "dark")
+    assert own.read_text(encoding="utf-8") == text
+    own.write_text(json.dumps({"toolPermission": "strict"}), encoding="utf-8")       # 더 엄격한 것은 그대로
+    engines.agy_args()
+    assert agy_rules()["toolPermission"] == "strict"
+    for broken in ("{ 깨짐", "[]", json.dumps({"permissions": "x"}), json.dumps({"permissions": {"ask": "x"}})):
+        own.write_text(broken, encoding="utf-8")
+        engines.agy_args()
+        assert agy_rules()["permissions"]["ask"] == ["write_file(*)"], broken
+
+
+def test_antigravity_does_not_start_without_the_rules(tmp_path):
+    """규칙 파일을 쓰지 못하면 묻지 않고 고칠 수 있으니 시작하지 않는다."""
+    home = engines.agy_home()
+    home.mkdir(parents=True)
+    (home / "agent-tools").write_text("폴더가 아니라 파일", encoding="utf-8")
+    d = engines.GeminiDriver(Screen(), engines.EngineCli("gemini", True, [sys.executable, str(FAKE)], "x", "시험", "0", flavor="agy"), tmp_path)
+    with pytest.raises(engines.EngineError) as e:
+        asyncio.run(d.start(resume=None, instructions="", model=None, effort=None, mode="default", dirs=[]))
+    assert "승인" in e.value.message and d.rpc is None
+
+
+@pytest.mark.parametrize("cli_mode, fails, ok", [("auto", False, True), ("default", False, True), ("auto", True, False)])
+def test_antigravity_session_starts_in_the_asking_mode(tmp_path, fake, monkeypatch, cli_mode, fails, ok):  # noqa: F811
+    """CLI 가 'auto'(고치기 · 안전한 명령 자동)로 대화를 열면 '매번 묻기'로 바꾸고, 못 바꾸면 시작하지 않는다."""
+    monkeypatch.setenv("FAKE_AGY_MODE", cli_mode)
+    if fails:
+        monkeypatch.setenv("FAKE_AGY_MODE_FAILS", "1")
+
+    async def go():
+        d = engines.GeminiDriver(Screen(), engines.EngineCli("gemini", True, [sys.executable, str(FAKE)], "x", "시험", "0", flavor="agy"), tmp_path)
+        try:
+            await d.start(resume=None, instructions="", model=None, effort=None, mode="default", dirs=[])
+        finally:
+            if d.rpc:
+                await d.rpc.close(3)
+    if ok:
+        asyncio.run(go())
+    else:
+        with pytest.raises(engines.EngineError):
+            asyncio.run(go())
+    assert [x["modeId"] for x in fake("session/set_mode")] == ([] if cli_mode == "default" else ["default"])
+
+
+def test_notice_when_the_cli_changed_something_without_asking(tmp_path):
+    """agy 는 스스로 업데이트한다 — 묻지 않고 고치거나 실행하면 화면이 알린다 (한 대화에 한 번)."""
+    screen, notes = Screen(), []
+    screen.notice = lambda level, text: notes.append((level, text))
+    d = agy_driver(screen, tmp_path)
+
+    def done(tid, kind, **over):
+        d._on_note("session/update", {"update": {"sessionUpdate": "tool_call", "toolCallId": tid, "kind": kind, "title": "File a.txt",
+                                                 "status": "completed", **over}})
+    done("r1", "read")
+    done("e0", "edit", status="failed")
+    assert notes == []
+    done("e1", "edit")
+    done("e2", "edit")
+    assert len(notes) == 1 and notes[0][0] == "warning" and "승인" in notes[0][1]
+    # 물어본 것 · '편집 자동'으로 고른 고치기는 알리지 않는다
+    for mode, kind, asked, expect in (("default", "edit", True, 0), ("acceptEdits", "edit", False, 0), ("acceptEdits", "execute", False, 1)):
+        notes.clear()
+        d = agy_driver(screen, tmp_path)
+        d.mode = mode
+        if asked:
+            async def ask(*a):
+                return "allow"
+            screen.ask = ask
+            asyncio.run(d._on_request("session/request_permission", {"toolCall": {"toolCallId": "x", "kind": kind, "title": "t"}, "options": [
+                {"optionId": "allow", "kind": "allow_once"}]}))
+        done("x", kind)
+        assert len(notes) == expect, (mode, kind)

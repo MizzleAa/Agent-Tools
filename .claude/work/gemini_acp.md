@@ -31,3 +31,15 @@ agent→client 요청 id 는 0부터 정수 — "method" 있으면 요청. 종�
 7. session/load {sessionId, cwd(같아야 함), mcpServers:[]} → 응답 전에 기록 전체를 session/update 로 다시 흘림(user_message_chunk 포함, 잡음 많음)
    → 화면 기록은 우리가 따로 저장, load 는 모델 문맥 복원용. 기록 파일: ~/.gemini/tmp/<slug>/chats/session-<시각>-<id 앞8>.jsonl
 8. GEMINI_CLI_HOME 으로 앱 전용 홈 가능 (테스트는 이걸로 격리). 셸은 PowerShell. node-pty AttachConsole 오류는 무해.
+
+9. Antigravity CLI (`agy acp`, 1.6.1 로 실제 확인 2026-12-22) — 위와 다른 점
+   - 도구 이름 · 인자가 메시지에 따로 온다: name, args = rawInput. kind · title 은 줄인 것(MCP 호출은 kind=execute, title="MCP Tool <도구>").
+     call_mcp_tool{ServerName, ToolName, Arguments} · run_command{CommandLine, Cwd?, toolSummary} · write_file{Path, Content, Overwrite?} ·
+     edit_file{Path, Target, Replacement} · read_file{Path}. 상태는 in_progress → pending(승인 대기) → in_progress → completed.
+   - 승인 요청의 toolCall 에는 diff 가 있지만 첫 tool_call 에는 없다 → 카드는 rawInput 으로 그린다. 선택지는 allow(allow_once) · deny(reject_once) 둘.
+   - MCP 이미지: 결과 글 끝에 "[Resource offloaded to file:///…/brain/<세션>/.system_generated/steps/<n>/media_0.jpg]" 로만 온다 (파일은 그때 이미 있음).
+   - 모드: default · accept-edits · auto · plan (modes.currentModeId, session/set_mode). default 여도 작업 폴더 안 쓰기는 묻지 않는다.
+     `agy --settings '{…}' acp` 는 받아들이지만 효과가 없다. `agy acp --cli_dir_name <이름>` 이면 ~/.gemini/antigravity-cli/<이름>/settings.json 을 읽는다
+     (로그인 · 대화 기록은 그대로 공유, 예전 대화도 session/load 로 이어진다) → permissions.ask ["write_file(*)"] 로 쓰기도 묻게 했다.
+     규칙 우선순위 Deny > Ask > Allow (https://antigravity.google/docs/permissions.md).
+   - _meta.antigravity.systemPrompt.append 가 있다 (지침을 첫 메시지 앞이 아니라 시스템 지침으로 넣을 수 있을 듯 — 아직 안 씀).

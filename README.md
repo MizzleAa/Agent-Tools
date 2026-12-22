@@ -429,7 +429,8 @@ MCP 서버 (안쪽: 사내 시스템 → 도구)  ── 도구 목록 · 호출
   ← → 로 넘기기 · 이름은 블록의 `_meta.title` · 한 실행에 48장까지 · 같은 그림은 한 번만). 모델에는 "이미지 n장을 붙였다"는 글만 가고 이미지
   바이트는 모델 입력 · 실행 기록에 넣지 않는다 (CLI 대화는 다르다 — 도구 결과를 그 CLI 가 직접 받으므로 이미지도 그 공급사로 갈 수 있다).
 - **CLI 에도 같은 서버**: 용도 · 하네스가 부른 MCP 서버를 Claude Code (`mcp_servers`, 읽기 도구는 묻지 않음) · Codex (`config` 의
-  `mcp_servers.*`) · Gemini/Antigravity (ACP `session/new` 의 `mcpServers`) 에도 넘긴다.
+  `mcp_servers.*`) · Gemini/Antigravity (ACP `session/new` 의 `mcpServers`) 에도 넘긴다. 화면에는 어느 CLI 든 `mcp__<서버>__<도구>` 와 실제 인자,
+  결과의 표 · 이미지로 보인다. Antigravity 는 읽기 도구도 승인을 묻고, 그림은 자기 대화 폴더에 내려 둔 뒤 주소만 주므로 그 대화 폴더 안의 그림만 읽는다.
 - **예 — 사내 데이터 관리 시스템**: MCP 서버(회사 시스템이라 공개 저장소 밖에 따로 둔다)가 `count_images` (기간 · 상태별 개수) ·
   `create_dataset` · `add_images_to_dataset` … 를 내주고, 프로젝트 하네스(`harnesses/<프로젝트>/`)가 절차를 정한다 — 개수 먼저 →
   0장이면 만들지 않음 → 이름 규칙 → 만들기 · 붙이기(승인) → 최종 수 확인 → 보고. 사용자는 대화 화면에서 하네스 · 용도를 고르고
@@ -512,6 +513,11 @@ MCP 서버 (안쪽: 사내 시스템 → 도구)  ── 도구 목록 · 호출
   설치돼 있으면 ⌘ Gemini 대화는 `agy acp` 로 돈다 (같은 ACP 드라이버, 하네스 폴더는 `--add-dir`)
   ② **Gemini API 키** (Google AI Studio, 유료) — CLI 탭에 넣으면 `GEMINI_API_KEY` 로 (값은 `config/secrets.yaml` 에만) ③ 회사 Gemini Code Assist
   Standard · Enterprise 계정.
+- **Antigravity 의 승인**: `agy` 는 작업 폴더 안 파일 쓰기를 묻지 않는 것이 기본이다 (`agy acp` 의 `default` 모드에서도 — 1.6.1 로 확인). 화면의
+  '매번 묻기'가 지켜지게 이 서버의 대화는 전용 설정 폴더 `~\.gemini\antigravity-cli\agent-tools\` 로 띄워(`--cli_dir_name`) `permissions.ask` 에
+  `write_file(*)` 를 넣는다. 터미널에서 쓰는 `settings.json` 은 읽기만 한다 — 직접 정한 규칙(deny · ask · allow)은 이어받고 자동 실행 모드
+  (`agentMode` · `toolPermission`)는 이어받지 않는다. 규칙 파일을 못 쓰거나 묻는 모드로 못 바꾸면 시작하지 않고, 묻지 않고 실행된 것이 있으면
+  (허용 규칙 · CLI 업데이트) 대화에 알림을 띄운다.
 
 - **연결**: 관리 › 외부 AI 모델 › **CLI · Claude Code (이 PC)** 탭. 따로 연결할 것은 없다 — `claude.exe` 를 자동으로 찾는다
   (PATH → `~\.local\bin` → VS Code/Cursor 확장 → SDK 내장 순, 경로 직접 지정 가능). 로그인이 안 됐으면 이 PC 터미널에서 `claude` 를 한 번 실행.

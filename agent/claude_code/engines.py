@@ -9,6 +9,7 @@
   시스템 지침을 넣는 칸이 없어 대화 첫 요청 앞에 지침을 붙인다
   (Gemini 도 자기 문맥(<session_context>)을 같은 방식으로 넣는다). 승인: session/request_permission → 화면 승인 패널.
   '항상 허용'은 고르지 않는다 (Gemini 는 그것을 세션 전체 자동 편집으로 바꾼다).
+  Antigravity 는 작업 폴더 안 쓰기를 묻지 않는 것이 기본이라, 전용 설정(~/.gemini/antigravity-cli/agent-tools)으로 묻게 한다 — agy_args().
 - 설치는 이 PC 에 한 번: Agent/runtime/<엔진>-cli 에 npm 으로 (전역 설치·설정을 바꾸지 않음). Codex 는 데스크톱 앱이 깔아 둔 것도 찾는다.
   로그인도 한 번 — 그 CLI 의 홈 폴더(~/.codex, ~/.gemini)에 남아 계속 쓴다.
 - 화면 기록은 우리 DB(engine_messages)에 남기고, CLI 쪽 기록은 재개할 때 모델 문맥을 되살리는 데만 쓴다.
@@ -18,6 +19,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import glob
 import itertools
 import json
@@ -33,6 +35,8 @@ from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Protocol
+from urllib.parse import urlsplit
+from urllib.request import url2pathname
 
 from agent import config
 
@@ -445,6 +449,44 @@ def blocked_info() -> dict[str, Any] | None:
 def gemini_api_key() -> str | None:
     """관리 화면에서 넣은 Gemini API 키 (config/secrets.yaml 의 GEMINI_API_KEY · 환경변수)."""
     return config.get_secret("GEMINI_API_KEY")
+
+
+AGY_RULES = "agent-tools"          # agy 자료 폴더 안, 이 서버의 대화만 쓰는 설정 폴더 (--cli_dir_name)
+AGY_ASK_WRITES = "write_file(*)"
+
+
+def agy_home() -> Path:
+    """Antigravity CLI 의 자료 폴더 (agy 는 GEMINI_CLI_HOME 을 따르지 않는다)."""
+    return Path.home() / ".gemini" / "antigravity-cli"
+
+
+def agy_args() -> list[str]:
+    """`agy acp` 를 띄우는 인자. agy 는 작업 폴더 안 파일 쓰기를 묻지 않는다(그 CLI 의 기본값) — 화면의 '매번 묻기'가 지켜지게
+    이 서버의 대화는 전용 설정 폴더로 띄워 쓰기도 묻게 한다 ('편집 자동'이면 manager 가 대신 허용한다).
+    사용자가 터미널에서 쓰는 settings.json 은 읽기만 하고 고치지 않는다: 직접 정한 규칙(deny · ask · allow)과 취향은 이어받고,
+    자동 실행 모드(agentMode · toolPermission)는 이어받지 않는다."""
+    home = agy_home()
+    try:
+        own = json.loads((home / "settings.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        own = None
+    rules: dict[str, Any] = dict(own) if isinstance(own, dict) else {}
+    perm = dict(rules["permissions"]) if isinstance(rules.get("permissions"), dict) else {}
+    ask = perm["ask"] if isinstance(perm.get("ask"), list) else []
+    perm["ask"] = [*(x for x in ask if x != AGY_ASK_WRITES), AGY_ASK_WRITES]
+    rules.update(permissions=perm, agentMode="",
+                 toolPermission="strict" if rules.get("toolPermission") == "strict" else "request-review")
+    text = json.dumps(rules, ensure_ascii=False, indent=2)
+    f = home / AGY_RULES / "settings.json"
+    try:
+        if not f.is_file() or f.read_text(encoding="utf-8") != text:   # 막 시작하는 다른 대화가 반쯤 쓴 파일을 읽지 않게 바꿔치기
+            f.parent.mkdir(parents=True, exist_ok=True)
+            tmp = f.with_name(f"settings.{uuid.uuid4().hex[:8]}.tmp")
+            tmp.write_text(text, encoding="utf-8")
+            os.replace(tmp, f)
+    except (OSError, ValueError) as e:
+        raise EngineError("cli_start_failed", f"승인 규칙 파일을 쓰지 못해 Antigravity 를 시작하지 않았습니다 ({f}): {e}") from e
+    return ["acp", "--cli_dir_name", AGY_RULES]
 
 
 def gemini_env(extra: dict[str, str] | None = None) -> dict[str, str]:
@@ -1050,6 +1092,8 @@ class GeminiDriver(Driver):
         self.texts: dict[str, str] = {}
         self.seen_tools: set[str] = set()
         self.done_tools: set[str] = set()
+        self.asked: set[str] = set()            # 승인을 물어본 도구 호출
+        self.told_unasked = False
         self.prompt_task: asyncio.Task | None = None
         self.counter = itertools.count(1)
 
@@ -1063,7 +1107,7 @@ class GeminiDriver(Driver):
                               "Gemini 로그인이 필요합니다 — 관리 › 외부 AI 모델 › CLI 의 Gemini '로그인'을 누르세요.", 409)
         dirs = [d for d in dirs if d and Path(d).is_dir()]
         if agy:
-            argv = [*self.cli.argv, "acp", *[x for d in dirs for x in ("--add-dir", d)]]
+            argv = [*self.cli.argv, *agy_args(), *[x for d in dirs for x in ("--add-dir", d)]]
         else:
             argv = [*self.cli.argv, "--acp", *(["--include-directories", ",".join(dirs)] if dirs else [])]   # 하네스 · 첨부 폴더도
         self.rpc = JsonRpcProcess(argv, cwd=self.cwd, env=gemini_env({"GEMINI_CLI_NO_RELAUNCH": "true"}),
@@ -1141,13 +1185,20 @@ class GeminiDriver(Driver):
                          for o in opt.get("options") or [] if isinstance(o, dict) and o.get("value")]
         if avail:
             self.sink.remember_models(avail)
+        want, now = "plan" if mode == "plan" else "default", ((r or {}).get("modes") or {}).get("currentModeId")
+        if want == "plan" or now not in (None, want):   # CLI 가 'auto'(묻지 않고 고치기) 같은 모드로 열 수 있다
+            try:
+                await self.rpc.request("session/set_mode", {"sessionId": self.session_id, "modeId": want}, 30)
+            except Exception as e:  # noqa: BLE001
+                if want == "default":   # 묻지 않는 채로 두지 않는다
+                    await self.rpc.close(3)
+                    raise self._fail_start(f"승인을 묻는 방식으로 바꾸지 못해 시작하지 않았습니다 (CLI 의 지금 모드: {now})", e) from e
+                self.sink.notice("warning", f"Gemini 계획 모드를 켜지 못했습니다 (고치기 · 실행은 승인을 묻습니다): {getattr(e, 'message', None) or e}")
         try:
             if self.model:
                 await self.rpc.request("session/set_model", {"sessionId": self.session_id, "modelId": self.model}, 30)
             else:
                 self.model = models.get("currentModelId")
-            if mode == "plan":
-                await self.rpc.request("session/set_mode", {"sessionId": self.session_id, "modeId": "plan"}, 30)
         except RpcError as e:
             self.sink.notice("warning", f"Gemini 설정을 바로 적용하지 못했습니다: {e.message}")
         return self.session_id
@@ -1258,10 +1309,58 @@ class GeminiDriver(Driver):
                 texts += [text] if text else []
                 images += got
             elif c.get("type") == "diff":
-                texts.append(f"변경: {c.get('path')}")
-        status = call.get("status")
-        self.sink.message(results([tool_result(tid, "\n".join(texts) or ("완료" if status == "completed" else str(status)),
+                texts.append("변경: " + re.sub(r"^/(?=[A-Za-z]:)", "", str(c.get("path") or "")))   # agy: '/C:/…' 로 온다
+        status, text = call.get("status"), "\n".join(texts)
+        if self.cli.flavor == "agy":
+            text, got = self._agy_media(text)
+            images += got
+            self._tell_unasked(tid, call)
+        self.sink.message(results([tool_result(tid, text or ("완료" if status == "completed" else str(status)),
                                                status == "failed", images)]))
+
+    def _agy_media(self, text: str) -> tuple[str, list[dict[str, Any]]]:
+        """agy 는 도구가 준 그림을 자기 대화 폴더에 내려 두고 결과 글에는 주소만 적는다 → 그 그림을 읽어 화면에 보이고 주소 줄은 뺀다.
+        결과 글은 MCP 서버가 쓴 것이라, 이 대화의 폴더 밖을 가리키는 주소는 열지 않고 글 그대로 둔다."""
+        images: list[dict[str, Any]] = []
+
+        def take(m: re.Match) -> str:
+            img = self._agy_image(m.group(1))
+            if img is None:
+                return m.group(0)
+            images.append(img)
+            return ""
+        return _OFFLOADED.sub(take, text), images
+
+    def _agy_image(self, url: str) -> dict[str, Any] | None:
+        from .transcript import MAX_INLINE_IMAGE_B64, _image_block
+        if not re.fullmatch(r"[\w-]+", self.session_id or ""):
+            return None
+        base = agy_home() / "brain" / str(self.session_id)
+        try:
+            f = Path(os.path.abspath(url2pathname(urlsplit(url).path)))
+            if not f.is_relative_to(base):   # 열어 보기 전에 글자로 먼저 — 네트워크 주소(\\서버\…)는 건드리지도 않는다
+                return None
+            f = f.resolve(strict=True)
+            if not f.is_relative_to(base.resolve()) or f.stat().st_size > MAX_INLINE_IMAGE_B64 * 3 // 4:
+                return None
+            data = f.read_bytes()
+        except (OSError, ValueError):
+            return None
+        mime = next((mime for magic, mime in _IMAGE_MAGIC if data.startswith(magic)), None)
+        if mime is None or (mime == "image/webp" and data[8:12] != b"WEBP"):
+            return None
+        return _image_block({"type": "base64", "media_type": mime, "data": base64.b64encode(data).decode("ascii")})
+
+    def _tell_unasked(self, tid: str, call: dict[str, Any]) -> None:
+        """agy 는 스스로 업데이트하고 사용자의 허용 규칙도 따른다 — 묻지 않고 고치거나 실행했으면 화면에 알린다 (한 대화에 한 번)."""
+        kinds = {"default": ("edit", "delete", "move", "execute"), "acceptEdits": ("execute",)}.get(self.mode, ())
+        if self.told_unasked or tid in self.asked or call.get("status") != "completed" or call.get("kind") not in kinds:
+            return
+        self.told_unasked = True
+        name, inp, _ = _gemini_tool(call)
+        what = inp.get("command") or inp.get("file_path") or name
+        self.sink.notice("warning", f"Antigravity 가 승인을 묻지 않고 실행했습니다: {what} — {agy_home() / 'settings.json'} 의 허용 규칙"
+                                    "(permissions.allow)이 있거나 CLI 의 동작이 바뀐 것입니다.")
 
     def _on_note(self, method: str, p: dict[str, Any]) -> None:
         if method != "session/update":
@@ -1295,6 +1394,7 @@ class GeminiDriver(Driver):
             self._tool_started(call)
             tid = str(call.get("toolCallId") or uuid.uuid4().hex)
             name, inp, category = _gemini_tool(call)
+            self.asked.add(tid)
             decision = await self.sink.ask(name, tid, inp, category)
             options = p.get("options") or []
             if decision == "interrupt":
@@ -1309,12 +1409,39 @@ class GeminiDriver(Driver):
         raise RpcError({"code": -32601, "message": f"지원하지 않는 요청입니다: {method}"})
 
 
+_OFFLOADED = re.compile(r"\n?\[Resource offloaded to (file:///[^\]\n]+)\]")
+_IMAGE_MAGIC = ((b"\x89PNG\r\n\x1a\n", "image/png"), (b"\xff\xd8\xff", "image/jpeg"), (b"GIF8", "image/gif"), (b"RIFF", "image/webp"))
+
+
+def _agy_tool(name: str, raw: dict[str, Any], kind: str, title: str) -> tuple[str, dict[str, Any], str] | None:
+    """Antigravity 의 도구 → 화면 모양 (None = ACP 공통 모양으로). 제목은 줄인 글이라 승인하는 사람에게는 실제 인자를 보인다.
+    인자(raw)는 모델이 채우므로, 무슨 도구인지는 CLI 가 붙인 이름으로만 판단한다 (명령에 조회 도구처럼 보이는 칸을 끼워 넣어도 명령)."""
+    if name == "call_mcp_tool":   # 이름은 다른 엔진과 같게
+        args = raw.get("Arguments")
+        return f"mcp__{raw.get('ServerName')}__{raw.get('ToolName')}", args if isinstance(args, dict) else {"arguments": args}, "other"
+    if name == "run_command":
+        about = " · ".join(str(x) for x in (raw.get("toolSummary"), raw.get("Cwd") and f"폴더 {raw['Cwd']}") if x)
+        return "Bash", {"command": str(raw.get("CommandLine") or title), **({"description": about} if about else {})}, "command"
+    if name == "write_file" and isinstance(raw.get("Content"), str):
+        return "Write", {"file_path": str(raw.get("Path") or title), "content": raw["Content"]}, "edit"
+    if name == "edit_file" and isinstance(raw.get("Replacement"), str):
+        return "Edit", {"file_path": str(raw.get("Path") or title), "old_string": str(raw.get("Target") or ""),
+                        "new_string": raw["Replacement"]}, "edit"
+    if kind in ("read", "search"):
+        return None
+    return title or name, dict(raw), {"edit": "edit", "delete": "edit", "move": "edit", "execute": "command"}.get(kind, "other")
+
+
 def _gemini_tool(call: dict[str, Any]) -> tuple[str, dict[str, Any], str]:
     """ACP 도구 호출 → (화면 도구 이름, 입력, 승인 종류 edit · command · other)."""
     kind = call.get("kind") or "other"
     title = str(call.get("title") or "")
     locs = [loc.get("path") for loc in call.get("locations") or [] if isinstance(loc, dict) and loc.get("path")]
     diffs = [c for c in call.get("content") or [] if c.get("type") == "diff"]
+    if call.get("name") and isinstance(call.get("rawInput"), dict):
+        got = _agy_tool(str(call["name"]), call["rawInput"], kind, title)
+        if got and not (diffs and got[2] == "edit"):   # 고치기는 CLI 가 계산한 diff 가 있으면 그것으로
+            return got
     if diffs:
         d = diffs[0]
         if len(diffs) == 1 and not d.get("oldText"):

@@ -25,6 +25,7 @@ import concurrent.futures
 import hashlib
 import json
 import logging
+import os
 import re
 import sys
 import threading
@@ -166,6 +167,9 @@ def launch_of(settings: Settings, server: McpServer) -> Launch:
         env = _api_env(settings, server, secrets) if server.api else {}
         env.update({k: _resolve(server, v, secrets) for k, v in server.env.items()})
         env.setdefault("PYTHONIOENCODING", "utf-8")
+        windir = os.environ.get("WINDIR") or os.environ.get("SYSTEMROOT")
+        if windir:   # SDK 가 물려주지 않는 값 — 이것이 없으면 Pillow 같은 라이브러리가 Windows 글꼴을 못 찾는다 (한글이 네모로)
+            env.setdefault("WINDIR", windir)
         out.env = env
         out.log_file = settings.data_path / "logs" / f"mcp-{server.name}.log"
     out.secrets = {s for s in secrets if len(s) >= 4}

@@ -544,7 +544,7 @@ details.wf-node[open] > summary { border-bottom: 1px solid var(--border); }
 /* 하네스 맵 (설정 › 하네스 › 맵) */
 .h-view { display: flex; align-items: center; gap: 6px; margin-bottom: 12px; }
 .hmap-scroll { overflow-x: auto; margin-top: 12px; border: 1px dashed var(--border-strong); border-radius: 12px; background: var(--bg); }
-.hmap { position: relative; display: flex; gap: 44px; min-width: 980px; padding: 12px; }
+.hmap { position: relative; display: flex; gap: 44px; min-width: 920px; padding: 12px; }
 .hmap-col { position: relative; z-index: 1; flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 .hmap-nodes { flex: 1; display: flex; flex-direction: column; justify-content: space-around; gap: 5px; }   /* 칸마다 고르게 펴서 선이 한쪽에 몰리지 않게 */
 .hmap-col.narrow { flex-grow: .7; }

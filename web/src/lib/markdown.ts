@@ -6,7 +6,8 @@ export type Inline =
   | { t: 'code'; v: string }
   | { t: 'strong'; c: Inline[] }
   | { t: 'em'; v: string }
-  | { t: 'link'; href: string; label: string };
+  | { t: 'link'; href: string; label: string }
+  | { t: 'file'; path: string; label: string };   // 이 PC 의 파일 — 브라우저가 file:// 를 열지 못하니 링크로 그리지 않는다
 
 /** 칸 맞춤 — '' 는 정하지 않음(왼쪽) */
 export type Align = '' | 'left' | 'center' | 'right';
@@ -33,11 +34,18 @@ export function nestItems(items: ListItem[]): { item: ListItem; subs: ListItem[]
   return out;
 }
 
-const INLINE = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\[[^\]\n]+\]\((https?:\/\/[^)\s]+)\))|(https?:\/\/[^\s<>()]*[^\s<>().,!?;:'"])|(\*[^*\s][^*\n]*\*)/g;
+const INLINE = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\[[^\]\n]+\]\((https?:\/\/[^)\s]+)\))|(https?:\/\/[^\s<>()]*[^\s<>().,!?;:'"])|(\*[^*\s][^*\n]*\*)|(\[[^\]\n]+\]\(file:\/\/(\/(?:[^()\n]|\([^()\n]*\))+)\))/g;
 const LIST = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
 const TABLE_SEP = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
 const FENCE = /^\s*```\s*([\w+#.-]*)/;
 const HR = /^\s*(---|\*\*\*|___)\s*$/;
+
+/** file:// 주소의 경로 → 사람이 읽는 경로 ('/C:/a%20b' → 'C:/a b') */
+function filePath(p: string): string {
+  let out = p;
+  try { out = decodeURIComponent(p); } catch { /* 잘못된 % 는 그대로 */ }
+  return out.replace(/^\/(?=[A-Za-z]:)/, '');
+}
 
 export function parseInline(text: string): Inline[] {
   const out: Inline[] = [];
@@ -51,6 +59,7 @@ export function parseInline(text: string): Inline[] {
     else if (m[3]) out.push({ t: 'link', href: m[4], label: tok.slice(1, tok.indexOf('](')) });
     else if (m[5]) out.push({ t: 'link', href: tok, label: tok });
     else if (m[6]) out.push({ t: 'em', v: tok.slice(1, -1) });
+    else if (m[7]) out.push({ t: 'file', path: filePath(m[8]), label: tok.slice(1, tok.indexOf('](')).replace(/`/g, '') });
     last = at + tok.length;
   }
   if (last < text.length) out.push({ t: 'text', v: text.slice(last) });

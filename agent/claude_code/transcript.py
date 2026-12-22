@@ -10,6 +10,7 @@ kind: prompt(사용자 입력) · assistant · tool_results(도구 결과만 담
 from __future__ import annotations
 
 import json
+import re
 import threading
 from dataclasses import asdict, is_dataclass
 from typing import Any
@@ -27,6 +28,7 @@ from claude_agent_sdk import (
 
 MAX_TOOL_RESULT_CHARS = 30_000
 MAX_INLINE_IMAGE_B64 = 4_000_000
+_IMAGE_NOTE = re.compile(r"^\[Image: source: .*\]$")   # CLI 가 이미지마다 붙이는 줄 (사용자 폴더 안 저장 경로)
 
 _META_PREFIXES = ("<command-", "<local-command-", "<bash-", "<user-prompt-submit-hook", "<system-reminder", "<task-notification")
 
@@ -70,6 +72,9 @@ def _flatten_result_content(content: Any) -> tuple[str, list[dict[str, Any]]]:
                 texts.append(json.dumps(b, ensure_ascii=False)[:2000])
     else:
         texts.append(str(content))
+    if images:   # 그림이 바로 아래 보이므로 저장 경로 줄은 뺀다
+        texts = ["\n".join(x for x in t.split("\n") if not _IMAGE_NOTE.match(x.strip())) for t in texts]
+        texts = [t for t in texts if t.strip()]
     return "\n".join(texts), images
 
 

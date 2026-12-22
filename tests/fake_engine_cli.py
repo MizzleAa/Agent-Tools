@@ -138,7 +138,8 @@ def handle_gemini(msg: dict) -> None:
         send({"id": rid, "error": {"code": -32000, "message": "Authentication required"}})
     elif m == "session/new" and AGY:
         log("session/new", p)
-        send({"id": rid, "result": {"sessionId": "ag-fake-1", "configOptions": [
+        mode = os.environ.get("FAKE_AGY_MODE")
+        send({"id": rid, "result": {"sessionId": "ag-fake-1", **({"modes": {"currentModeId": mode}} if mode else {}), "configOptions": [
             {"id": "model", "name": "Model", "type": "select", "currentValue": "gemini-helium-high",
              "options": [{"value": "gemini-helium-high", "name": "Gemini Helium (High)"}, {"value": "gemini-4-neon-medium", "name": "Gemini Neon"}]}]}})
     elif m == "session/new":
@@ -157,7 +158,10 @@ def handle_gemini(msg: dict) -> None:
         send({"id": rid, "result": {"models": {"availableModels": [], "currentModelId": "gemini-fake"}}})
     elif m in ("session/set_model", "session/set_mode"):
         log(m, p)
-        send({"id": rid, "result": {}})
+        if m == "session/set_mode" and os.environ.get("FAKE_AGY_MODE_FAILS"):
+            send({"id": rid, "error": {"code": -32603, "message": "mode not available"}})
+        else:
+            send({"id": rid, "result": {}})
     elif m == "session/prompt":
         gemini_prompt(rid, p)
     elif m == "session/cancel":
