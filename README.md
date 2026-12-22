@@ -500,7 +500,9 @@ MCP 서버 (안쪽: 사내 시스템 → 도구)  ── 도구 목록 · 호출
 - **Gemini (2026-06-18 이후)**: Google 이 개인 Google 계정(무료 · AI Pro · Ultra)으로 Gemini CLI 를 쓰는 것을 막았다
   (`This client is no longer supported for Gemini Code Assist for individuals`). 이 오류를 알아채면 CLI 탭에 **'개인 계정 막힘'** 과 길을 보여 준다:
   ① **Antigravity CLI** (Google 의 후속 CLI, 같은 Google 계정) — `Antigravity CLI 설치` (Google 의 설치 스크립트, `%LOCALAPPDATA%\agy`,
-  PATH · 별칭은 그대로) 뒤 `로그인`. 설치돼 있으면 ⌘ Gemini 대화는 `agy acp` 로 돈다 (같은 ACP 드라이버, 하네스 폴더는 `--add-dir`)
+  PATH · 별칭은 그대로) 뒤 `로그인` — `agy login` 이 이 PC 의 기본 브라우저로 Google 로그인 창을 연다 (창이 안 뜨면 CLI 탭에 보이는
+  주소를 누른다. ACP 의 로그인 안내 페이지는 IDE 안에서만 그려져 브라우저에서는 빈 화면이라 쓰지 않는다).
+  설치돼 있으면 ⌘ Gemini 대화는 `agy acp` 로 돈다 (같은 ACP 드라이버, 하네스 폴더는 `--add-dir`)
   ② **Gemini API 키** (Google AI Studio, 유료) — CLI 탭에 넣으면 `GEMINI_API_KEY` 로 (값은 `config/secrets.yaml` 에만) ③ 회사 Gemini Code Assist
   Standard · Enterprise 계정.
 

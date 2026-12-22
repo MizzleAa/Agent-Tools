@@ -573,6 +573,7 @@ class LoginFlows:
     def __init__(self) -> None:
         self.state: dict[str, dict[str, Any]] = {}
         self._procs: dict[str, JsonRpcProcess] = {}
+        self._subs: dict[str, asyncio.subprocess.Process] = {}   # agy login 처럼 JSON-RPC 가 아닌 로그인 프로세스
 
     def status(self, engine: str) -> dict[str, Any]:
         return self.state.get(engine, {"state": "idle"})
@@ -589,7 +590,51 @@ class LoginFlows:
             raise EngineError("not_installed", cli.error or f"{LABELS[engine]} CLI 가 없습니다", 409)
         if old := self._procs.pop(engine, None):
             await old.close(3)
+        if (sub := self._subs.pop(engine, None)) is not None and sub.returncode is None:
+            from .procs import kill_tree
+            await asyncio.to_thread(kill_tree, sub.pid)
+        if engine == "gemini" and cli.flavor == "agy":
+            return await self._agy(cli)
         return await (self._codex(cli) if engine == "codex" else self._gemini(cli))
+
+    async def _agy(self, cli: EngineCli) -> dict[str, Any]:
+        """Antigravity: `agy login` — 이 PC 의 기본 브라우저로 Google 로그인 창을 연다. (ACP authenticate 가 여는 로그인 안내 페이지는
+        IDE 안에서만 그려져 보통 브라우저에서는 빈 화면이다.) 출력에 나오는 로그인 주소는 화면에도 보여 준다 — 창이 안 떴을 때 누른다."""
+        proc = await asyncio.create_subprocess_exec(
+            *cli.argv, "login", stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.STDOUT, env=_env(), creationflags=_NO_WINDOW)
+        self._subs["gemini"] = proc
+        self.state["gemini"] = {"state": "waiting", "url": None, "started": time.time(), "error": None}
+        out: list[str] = []
+
+        async def read() -> None:
+            assert proc.stdout is not None
+            while line := await proc.stdout.readline():
+                text = line.decode("utf-8", "replace").strip()
+                out.append(text)
+                m = re.search(r"https://accounts\.google\.com/\S+", text)
+                if m and self.state.get("gemini", {}).get("state") == "waiting":
+                    self.state["gemini"]["url"] = m.group(0)
+
+        async def run() -> None:
+            try:
+                await asyncio.wait_for(asyncio.gather(read(), proc.wait()), 600)
+            except asyncio.TimeoutError:
+                from .procs import kill_tree
+                await asyncio.to_thread(kill_tree, proc.pid)
+                await self._finish("gemini", {"state": "failed", "error": "10분 안에 로그인을 마치지 않았습니다 — 다시 '로그인'을 누르세요"})
+                return
+            finally:
+                self._subs.pop("gemini", None)
+            ok = proc.returncode == 0 and (await asyncio.to_thread(agy_auth, cli))["logged_in"]
+            if ok:
+                clear_blocked()
+            tail = " / ".join(x for x in out[-3:] if x and not x.startswith("https://"))
+            await self._finish("gemini", {"state": "done" if ok else "failed",
+                                          "error": None if ok else (tail or f"agy login 이 끝났지만 로그인되지 않았습니다 (exit {proc.returncode})")})
+
+        asyncio.create_task(run())
+        return self.status("gemini")
 
     async def _codex(self, cli: EngineCli) -> dict[str, Any]:
         done = asyncio.get_running_loop().create_future()

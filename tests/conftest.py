@@ -89,6 +89,7 @@ def _isolated_accounts(tmp_path_factory, monkeypatch):
     monkeypatch.setattr(providers, "_probe", lambda *a, **k: None)
     from agent.claude_code import engines   # 이 PC 의 진짜 Codex · Gemini 는 찾지도 띄우지도 않는다 (test_cli_engines 는 가짜 CLI)
     monkeypatch.setattr(engines, "locate", lambda engine, override="": engines.EngineCli(engine, False, error="시험: CLI 없음"))
+    monkeypatch.setattr(engines, "BLOCKED_MARK", d / "gemini-personal-blocked.json")   # 이 PC 의 'Gemini 개인 계정 막힘' 표시를 읽지 않게
     engines.status_cache.clear()
 
 

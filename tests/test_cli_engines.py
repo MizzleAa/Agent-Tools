@@ -26,6 +26,9 @@ def fake(tmp_path, monkeypatch):
     (home / ".gemini").mkdir(parents=True)
     (home / ".gemini" / "oauth_creds.json").write_text("{}", encoding="utf-8")   # 로그인한 것으로
     monkeypatch.setenv("GEMINI_CLI_HOME", str(home))
+    from agent import config   # 이 PC 의 secrets.yaml 에 Gemini API 키가 있어도 읽지 않게
+    monkeypatch.setattr(config, "SECRETS_FILE", tmp_path / "secrets.yaml")
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     monkeypatch.setattr(engines, "locate", lambda engine, override="": engines.EngineCli(
         engine, True, [sys.executable, str(FAKE)], str(FAKE), "시험", "0.0"))
     harness.root().mkdir(parents=True, exist_ok=True)
@@ -289,3 +292,26 @@ def test_blocked_text_detection():
     assert engines.personal_blocked("error: UNSUPPORTED_CLIENT")
     assert not engines.personal_blocked("network timeout")
     assert engines.explain("network timeout") == "network timeout"
+
+
+def test_antigravity_login_uses_agy_login(cc, fake, blocked_home, monkeypatch, tmp_path):  # noqa: F811
+    """Antigravity 로그인은 `agy login` (브라우저로 Google 창) — 출력의 로그인 주소를 화면에 보이고, 끝나면 '로그인됨'."""
+    mark = tmp_path / "agy-signed-in"
+    monkeypatch.setenv("FAKE_AGY_LOGIN_MARK", str(mark))
+    monkeypatch.setattr(engines, "locate", lambda engine, override="": engines.EngineCli(
+        engine, True, [sys.executable, str(FAKE)], str(FAKE), "Antigravity CLI", "1.6.1", flavor="agy" if engine == "gemini" else ""))
+    engines.status_cache.clear()
+    assert not gemini_info(cc)["logged_in"]
+    r = cc.post(f"{B}/engines/gemini/login").json()
+    assert r["state"] == "waiting" and r["url"] is None          # 창은 agy 가 연다 — 화면이 같은 주소로 또 열지 않게
+    seen_url, end = None, time.time() + 20
+    while time.time() < end:
+        info = gemini_info(cc)
+        seen_url = seen_url or info["login"].get("url")
+        if info["login"]["state"] in ("done", "failed"):
+            break
+        time.sleep(0.2)
+    assert info["login"]["state"] == "done", info["login"]
+    assert seen_url and seen_url.startswith("https://accounts.google.com/")   # 창이 안 떴을 때 누를 주소
+    assert info["logged_in"] and info["account"] == "tester@example.com" and info["cli"] == "antigravity"
+    assert fake("argv")[-1][0] == "login"

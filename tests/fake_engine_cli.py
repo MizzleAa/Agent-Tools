@@ -181,10 +181,21 @@ if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
     sys.stdin.reconfigure(encoding="utf-8")
     log("argv", sys.argv[1:])
+    mark = os.environ.get("FAKE_AGY_LOGIN_MARK")   # agy login 이 끝나면 생기는 파일 (시험용)
     if sys.argv[1:3] == ["login", "--status"]:   # agy login --status: 0 = 로그인됨
-        ok = not os.environ.get("FAKE_AGY_LOGGED_OUT")
-        print("Logged in as tester@example.com" if ok else "Not logged in")
+        ok = os.path.exists(mark) if mark else not os.environ.get("FAKE_AGY_LOGGED_OUT")
+        print("Signed in as tester@example.com (Google OAuth)." if ok else "Error: not signed in; run 'agy.exe login' to sign in")
         sys.exit(0 if ok else 1)
+    if sys.argv[1:2] == ["login"]:               # agy login: 브라우저를 열고 기다리다 로그인되면 끝난다
+        print("Opening your browser to sign in with Google...\nIf the browser doesn't open automatically, visit:\n\n"
+              "  https://accounts.google.com/o/oauth2/auth?client_id=fake&redirect_uri=http%3A%2F%2Flocalhost%3A1%2Fauth%2Fcallback\n\n"
+              "Waiting for sign-in to complete...", flush=True)
+        import time as _t
+        _t.sleep(1.5)
+        if mark:
+            open(mark, "w").close()
+        print("Signed in as tester@example.com (Antigravity Starter Quota).")
+        sys.exit(0)
     if sys.argv[1:2] == ["--version"]:
         print("1.6.0")
         sys.exit(0)
