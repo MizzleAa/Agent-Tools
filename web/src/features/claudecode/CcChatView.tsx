@@ -275,16 +275,18 @@ export function CcChatView({ sessionId }: { sessionId: string | null }) {
             <input ref={fileInput} type="file" multiple hidden onChange={(e) => { setFiles((f) => [...f, ...Array.from(e.target.files ?? [])]); e.target.value = ''; }} />
             <button type="button" className="icon-btn" title="파일 첨부 (끌어다 놓기 · 이미지 붙여넣기도 됨)" onClick={() => fileInput.current?.click()}><Icon name="paperclip" size={16} /></button>
             <span className="spacer" />
-            <span className="muted small cc-result">
-              {running ? (chat.turn?.statusText === 'retrying' ? <span className="warn-text">API 재시도 {chat.turn.retry?.attempt}/{chat.turn.retry?.max_retries}</span> : chat.pending.length ? '승인 대기' : '')
-                : result ? <span title={spent?.title}>{`${result.interrupted ? '중단됨' : result.is_error ? '오류' : '완료'} · ${duration(result.duration_ms)}${spent?.text ? ` · ${spent.text}` : ''}`}</span> : ''}
-            </span>
-            <button type="button" className={`send-btn${running ? ' running' : ''}`} disabled={!running && (Boolean(problem) || sending)}
-              title={running ? '중단 (Esc)' : '보내기 (Enter)'} aria-label={running ? '중단' : '보내기'}
-              onClick={running ? () => sessionId && interrupt(sessionId) : () => { if (!slash.submit()) void send(); }}>
-              {sending ? <Spinner /> : running ? <svg viewBox="0 0 20 20" width="14" height="14"><rect x="4" y="4" width="12" height="12" rx="2" fill="currentColor" /></svg>
-                : <Icon name="send" size={18} />}
-            </button>
+            <div className="composer-end">
+              <span className="muted small cc-result">
+                {running ? (chat.turn?.statusText === 'retrying' ? <span className="warn-text">API 재시도 {chat.turn.retry?.attempt}/{chat.turn.retry?.max_retries}</span> : chat.pending.length ? '승인 대기' : '')
+                  : result ? <span title={spent?.title}>{`${result.interrupted ? '중단됨' : result.is_error ? '오류' : '완료'} · ${duration(result.duration_ms)}${spent?.text ? ` · ${spent.text}` : ''}`}</span> : ''}
+              </span>
+              <button type="button" className={`send-btn${running ? ' running' : ''}`} disabled={!running && (Boolean(problem) || sending)}
+                title={running ? '중단 (Esc)' : '보내기 (Enter)'} aria-label={running ? '중단' : '보내기'}
+                onClick={running ? () => sessionId && interrupt(sessionId) : () => { if (!slash.submit()) void send(); }}>
+                {sending ? <Spinner /> : running ? <svg viewBox="0 0 20 20" width="14" height="14"><rect x="4" y="4" width="12" height="12" rx="2" fill="currentColor" /></svg>
+                  : <Icon name="send" size={18} />}
+              </button>
+            </div>
           </div>
         </div>
         <div className="composer-note">CLI · {label} — 이 PC 의 {label} 계정과 파일 권한으로 일합니다. 승인 방식에 따라 수정·실행 전에 묻습니다.</div>

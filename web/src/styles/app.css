@@ -287,6 +287,7 @@ pre.block {
 .send-btn { flex: none; }
 .composer-bar .spacer { flex: 1; }
 .composer-bar .spacer + * { margin-left: auto; }   /* 줄이 바뀌어도 결과 · 보내기는 오른쪽 끝에 */
+.composer-end { display: flex; align-items: center; gap: 4px; min-width: 0; }   /* 결과와 보내기는 함께 줄을 바꾼다 (보내기만 혼자 내려가지 않게) */
 .ghost-select {
   appearance: none; -webkit-appearance: none; border: 0; background: none; color: var(--muted);
   font: 13px var(--font-ui); padding: 5px 10px; border-radius: 8px; cursor: pointer; max-width: 200px;
