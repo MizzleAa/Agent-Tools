@@ -135,6 +135,13 @@ def test_cancel_stops_waiting(settings, ctx):
     assert time.monotonic() - t0 < 5
 
 
+def test_missing_package_is_explained(settings, monkeypatch):
+    monkeypatch.setattr(mcp, "installed", lambda: False)
+    settings.mcp_servers = [fake()]
+    tools, problems = mcp.tools_for(settings, ["mcp__fake"])
+    assert tools == {} and "requirements.txt" in problems[0]
+
+
 def test_connections_file_mcp_servers_are_loaded(tmp_path, monkeypatch):
     f = tmp_path / "connections.yaml"
     f.write_text(yaml.safe_dump({"mcp_servers": [{"name": "dl", "command": "python", "args": ["s.py"], "api": "x"}]}),

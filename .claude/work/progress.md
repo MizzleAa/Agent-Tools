@@ -1,6 +1,6 @@
 # 진행 중인 개발 작업 (세션이 끊겨도 이어서 하기 — CLAUDE.md 가 이 파일을 가리킨다)
 
-마지막 갱신: 2026-11-12 19:35 — 이번 요청(1·2·3·4)은 모두 끝남. 남은 것: 사용자가 Codex·Gemini 로그인 뒤 실제 모델로 한 번 써 보기.
+마지막 갱신: 2026-12-22 — 'MCP 바깥쪽 + Gemini 막힘' 작업 끝 (맨 아래 절). 남은 것은 사용자 몫: PR 합치기 · 실제로 데이터셋 만들기 확인 · Gemini 길 고르기.
 
 ## 요청 (2026-11-12 사용자)
 1. 하네스를 기업·프로젝트 단위로 여러 개 + 옆에 '＋ 새 용도' — 하네스 + 용도 기준으로 워크플로를 만든다
@@ -149,5 +149,7 @@ CLI 명령(그대로 CLI 로 보냄) + 웹 명령(입력창 선택 칸 바꾸기
 - [x] 5 CLI 엔진에도 같은 MCP 서버 (Claude SDK mcp_servers · ACP session/new mcpServers · Codex config mcp_servers.*)
 - [x] 6 Gemini 오류: UNSUPPORTED_CLIENT 감지 → 한국어 안내 · 상태 '연결됨' 대신 '개인 계정 막힘' · Antigravity CLI(agy acp) 찾기·설치·로그인·대화 ·
       API 키 저장(GEMINI_API_KEY) — 시험 서버에서 실제 Gemini CLI 오류로 감지 확인
-- [ ] 7 확인: pytest 전체 · vitest · tsc · build · 실제 모델 요청 시험(완료 — local.md) · 실제로 만들기는 사용자 확인 뒤
-- [ ] 8 보고 · README · push · PR 링크 · 작업 폴더 main(+ web 다시 빌드) · 시험 서버 정리 · cron 지우기
+- [x] 7 확인: pytest 734 통과 · vitest 37 · tsc · build · GitHub Actions · 실제 모델 요청 시험(local.md) — 실제로 만들기는 사용자 확인 뒤
+- [x] 8 보고 · README · push(feat/mcp-client) · PR 링크 · 작업 폴더 main(+ web 다시 빌드) · 시험 서버 정리 · cron 지우기 (2026-12-22)
+- [ ] 사용자 몫: PR 합치기 (앞 PR 들 → feat/mcp-client) → git pull · web build · 실서버 재시작 · 실제 데이터셋 만들기는 관리자 계정으로 확인 ·
+      Gemini 는 Antigravity CLI 설치·로그인 또는 API 키 (실제 agy 로는 아직 시험 못 함)

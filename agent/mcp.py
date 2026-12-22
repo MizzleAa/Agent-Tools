@@ -135,8 +135,18 @@ def _api_env(settings: Settings, server: McpServer, secrets: set[str]) -> dict[s
     return env
 
 
+def installed() -> bool:
+    try:
+        import mcp  # noqa: F401
+        return True
+    except ImportError:
+        return False
+
+
 def launch_of(settings: Settings, server: McpServer) -> Launch:
     """서버를 띄우는(붙는) 데 쓸 값. 값이 모자라면 ConnectError (사용자 · 관리자가 할 일)."""
+    if not installed():
+        raise ConnectError("MCP 패키지(mcp)가 이 서버에 설치돼 있지 않습니다 — 관리자가 requirements.txt 로 설치해야 합니다")
     secrets: set[str] = set()
     out = Launch(server=server)
     if server.transport == "http":

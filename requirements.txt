@@ -23,6 +23,9 @@ sqlite-vec>=0.1.6
 # 자동화 (단계 9) — 4.x 는 아직 프리릴리스
 apscheduler>=3.10,<4
 
+# MCP 클라이언트 — 에이전트가 MCP 서버의 도구를 빌려 쓴다 (agent/mcp.py). 2.x 의 Client · MCPServer 를 쓴다
+mcp>=2.3,<3
+
 # 선택 기능: 관리 › Claude Code 탭 → requirements-claude-code.txt (인터넷 필요 · 폐쇄망 묶음에는 넣지 않음)
 
 # 테스트
