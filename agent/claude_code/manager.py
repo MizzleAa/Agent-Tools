@@ -120,8 +120,8 @@ class Turn:
             "turn_id": self.id,
             "started_at": self.started_at,
             "prompt": self.prompt,
-            "messages": self.messages,
-            "partial": list(self.partial.values()),
+            "messages": list(self.messages),
+            "partial": [dict(p) for p in self.partial.values()],   # 그때의 값 (아래 block_start 와 같은 까닭)
             "status_text": self.status_text,
             "interrupted": self.interrupted,
         }
@@ -188,7 +188,7 @@ class _EngineSink:
         part = {"key": key, "message_id": key, "index": 0, "type": btype, "text": "", "name": None,
                 "tool_use_id": None, "parent_tool_use_id": None}
         self.r.turn.partial[key] = part
-        self.m.hub.publish("stream.block_start", self.r.session_id, {"partial": part})
+        self.m.hub.publish("stream.block_start", self.r.session_id, {"partial": dict(part)})   # 그때의 값 — 보내기 전에 자라면 첫 조각이 두 번 보인다
 
     def delta(self, key: str, text: str) -> None:
         self._touch()
@@ -710,7 +710,7 @@ class SessionManager:
             part = {"key": key, "message_id": mid, "index": ev.get("index"), "type": btype, "text": "",
                     "name": cb.get("name"), "tool_use_id": cb.get("id"), "parent_tool_use_id": ptu}
             turn.partial[key] = part
-            self.hub.publish("stream.block_start", r.session_id, {"partial": part})
+            self.hub.publish("stream.block_start", r.session_id, {"partial": dict(part)})
         elif t == "content_block_delta":
             d = ev.get("delta") or {}
             dt = d.get("type")

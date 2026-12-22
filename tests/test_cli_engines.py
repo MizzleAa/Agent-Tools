@@ -497,6 +497,26 @@ def test_antigravity_cards_show_what_is_written_and_run(tmp_path):
     assert engines._gemini_tool({"name": "new_tool", "kind": "delete", "title": "t", "rawInput": {"Path": "a"}})[2] == "edit"
 
 
+def test_streamed_text_reaches_the_screen_once():
+    """'글 시작' 알림은 그때의 (빈) 글이어야 한다 — 알림을 보내기 전에 글이 자라면 첫 조각이 화면에 두 번 보였다."""
+    from types import SimpleNamespace
+
+    from agent.claude_code.hub import EventHub
+    from agent.claude_code.manager import Runner, Turn, _EngineSink
+    hub = EventHub()
+    screen = hub.add_client()
+    screen.subscriptions.add("s")
+    r = Runner("s", "x", engine="gemini", turn=Turn(id="t", started_at=0, prompt={}))
+    sink = _EngineSink(SimpleNamespace(hub=hub), r)
+    sink.block_start("k", "text")
+    opened = r.turn.to_dict()                         # 그사이 화면이 새로 붙어 받아 간 스냅숏
+    sink.delta("k", "## 2단계")
+    sink.delta("k", " · 생성")
+    first, *rest = [screen.queue.get_nowait() for _ in range(screen.queue.qsize())]
+    assert first["data"]["partial"]["text"] + "".join(e["data"]["text"] for e in rest) == "## 2단계 · 생성"
+    assert opened["partial"][0]["text"] == "" and r.turn.partial["k"]["text"] == "## 2단계 · 생성"
+
+
 def test_antigravity_steps_show_as_a_to_do_list(tmp_path):
     """Gemini 가 세운 단계(update_steps)는 'Run update_steps' 가 아니라 할 일 목록 카드로 — Claude Code 의 TodoWrite 와 같은 모양."""
     def show(name, raw):
