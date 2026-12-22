@@ -1,7 +1,7 @@
 // 설정 · 프롬프트. 주소로 탭을 고른다:
 //   /settings/p/<용도>  /settings/w/<워크플로>  /settings/models  /settings/blocks[/<id>]  /settings/messages  /settings/tools
 //   /settings/variables  /settings/params  /settings/standards[/<파일>]  /settings/history  /settings/guide
-//   /settings/harness[/<하네스>][?open=<파일>]  하네스 (마크다운 지침 · 용도 · 자료 — features/settings/HarnessTab.tsx)
+//   /settings/harness[/<하네스>][?open=<파일> | ?view=map]  하네스 (마크다운 지침 · 용도 · 자료 — features/settings/HarnessTab.tsx)
 //                                     이름 없음 = 공통, 있으면 회사·프로젝트 하네스 (harnesses/<이름>)
 import { useCallback, useEffect, useState } from 'react';
 import { Navigate, useBlocker, useNavigate, useParams } from 'react-router-dom';

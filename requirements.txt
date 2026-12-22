@@ -20,6 +20,9 @@ pymupdf>=1.24
 python-docx>=1.1
 sqlite-vec>=0.1.6
 
+# 이미지 — 대화 화면에 붙이는 그림을 작게 줄이기 (agent/imaging.py). 라벨을 그려 주는 MCP 서버도 이것을 쓴다
+pillow>=10.3
+
 # 자동화 (단계 9) — 4.x 는 아직 프리릴리스
 apscheduler>=3.10,<4
 

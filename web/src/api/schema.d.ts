@@ -1068,6 +1068,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/harness/map": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 하네스 맵 — 명령 · 워크플로 → 용도 → 도구 → MCP 서버, 자료 (노드 · 선) */
+        get: operations["harness_map__api_v1_harness_map_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/harness/rename": {
         parameters: {
             query?: never;
@@ -3607,6 +3624,12 @@ export interface components {
              */
             name: string;
             /**
+             * Role
+             * @description 이 명령을 실행할 용도 (머리말 role). '' = 입력창에서 고른 용도
+             * @default
+             */
+            role: string;
+            /**
              * Scope
              * @description 어느 하네스 ('' = 공통)
              */
@@ -3712,6 +3735,17 @@ export interface components {
              * @description 이 하네스의 용도 — 워크플로 노드에서 이 하네스를 고르면 용도 목록에 더해진다
              */
             roles: string[];
+            /** Title */
+            title: string;
+        };
+        /** HarnessMap */
+        HarnessMap: {
+            /** Edges */
+            edges: components["schemas"]["MapEdge"][];
+            /** Nodes */
+            nodes: components["schemas"]["MapNode"][];
+            /** Scope */
+            scope: string;
             /** Title */
             title: string;
         };
@@ -4115,6 +4149,62 @@ export interface components {
              * @description 로그인 주소 (manual 일 때 이것을 연다)
              */
             urls: string[];
+        };
+        /** MapEdge */
+        MapEdge: {
+            /** Source */
+            source: string;
+            /** Target */
+            target: string;
+        };
+        /** MapItem */
+        MapItem: {
+            /** Path */
+            path: string;
+            /** Title */
+            title: string;
+        };
+        /** MapNode */
+        MapNode: {
+            /**
+             * Access
+             * @description 도구: read = 바로 실행 · approve = 승인이 필요할 수 있음 · '' = 모름
+             * @enum {string}
+             */
+            access: "" | "read" | "approve";
+            /** Description */
+            description: string;
+            /** Id */
+            id: string;
+            /**
+             * Items
+             * @description 자료 폴더의 파일
+             */
+            items: components["schemas"]["MapItem"][];
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "harness" | "command" | "workflow" | "role" | "tool" | "server" | "docs";
+            /** Note */
+            note: string;
+            /**
+             * Path
+             * @description 고칠 파일 (하네스 안 경로, 없으면 '')
+             */
+            path: string;
+            /**
+             * Problem
+             * @description 끊긴 곳 (없는 용도 · 없는 도구 · 꺼진 서버 …). 비면 정상
+             */
+            problem: string;
+            /**
+             * Scope
+             * @description 그 파일이 든 하네스 ('' = 공통)
+             */
+            scope: string;
+            /** Title */
+            title: string;
         };
         /**
          * McpChoice
@@ -11285,6 +11375,67 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HarnessFolder"];
+                };
+            };
+            /** @description 입력이 잘못됨 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 토큰이 없거나 허용되지 않은 Host */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 대상이 없음 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 지금은 할 수 없음 (실행 중 등) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    harness_map__api_v1_harness_map_get: {
+        parameters: {
+            query?: {
+                /** @description '' = 공통 하네스, 그 밖에는 회사·프로젝트 하네스 이름 (GET /harness/scopes) */
+                scope?: string;
+                /** @description 연결돼 있지 않은 MCP 서버에 연결해 도구를 대조한다 */
+                probe?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HarnessMap"];
                 };
             };
             /** @description 입력이 잘못됨 */

@@ -10,6 +10,7 @@ import { Markdown } from '@/ui/Markdown';
 import { Modal } from '@/ui/Modal';
 import { useSearchParams } from 'react-router-dom';
 import { useUi } from '@/ui/UiProvider';
+import { HarnessMap } from './HarnessMap';
 
 type Tree = Schemas['HarnessTree'];
 type Doc = Schemas['HarnessDoc'];
@@ -48,6 +49,7 @@ companies: []
 const COMMAND_TEMPLATE = `---
 description: 입력창 '/' 목록에 보일 설명
 argument-hint: "[에러 코드]"
+# role: support   (이 명령을 실행할 용도 — 비우면 입력창에서 고른 용도)
 ---
 
 $ARGUMENTS 에러를 하네스 자료에서 찾아 원인과 조치 순서를 정리해 주세요.
@@ -76,7 +78,7 @@ export function HarnessTab({ scope = '', info, onChanged, onEdit, onDelete }: {
   const [preview, setPreview] = useState(false);
   const [scopeOf, setScopeOf] = useState<Folder | null>(null);
   const uploadTo = useRef<string>('');
-  const [params] = useSearchParams();   // ?open=agents/support.md — 용도 탭에서 '하네스에서 고치기'로 왔을 때
+  const [params, setParams] = useSearchParams();   // ?view=map — 맵 보기, ?open=agents/support.md — 용도 탭에서 '하네스에서 고치기'로 왔을 때
   const fileInput = useRef<HTMLInputElement>(null);
 
   const load = useCallback(async () => {
@@ -85,8 +87,8 @@ export function HarnessTab({ scope = '', info, onChanged, onEdit, onDelete }: {
   useEffect(() => { load(); api.admin.companies().then(setCompanies).catch(() => {}); }, [load]);
   useEffect(() => {
     const path = params.get('open');
-    if (path) api.harness.file(path, scope).then((f) => { setOpen(f.path); setText(f.text); setSaved(f.text); }).catch(() => {});
-  }, [params, scope]);
+    if (path && path !== open) void pick(path);   // 고치던 글이 있으면 먼저 묻는다
+  }, [params, scope]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const dirty = text !== saved;
   const pick = async (path: string) => {
@@ -190,8 +192,15 @@ export function HarnessTab({ scope = '', info, onChanged, onEdit, onDelete }: {
     ? <span className="chip warn" title={f.companies.length ? '이 폴더에서 정함' : '위 폴더에서 물려받음'}>대상: {f.effective.join(', ')}</span>
     : <span className="chip">모든 회사</span>);
 
-  return (
-    <div className="harness">
+  const map = params.get('view') === 'map';
+  return (<>
+    <div className="h-view" role="tablist" aria-label="보기">
+      <button type="button" role="tab" aria-selected={!map} className={`stab${map ? '' : ' active'}`} onClick={() => setParams({})}>파일</button>
+      <button type="button" role="tab" aria-selected={map} className={`stab${map ? ' active' : ''}`} onClick={() => setParams({ view: 'map' })}>맵</button>
+      {map && dirty && <span className="muted small">저장하지 않은 글이 '파일'에 남아 있습니다 — 맵은 저장된 내용입니다</span>}
+    </div>
+    {map && <HarnessMap scope={scope} onOpen={(path) => setParams({ open: path })} />}
+    <div className="harness" style={map ? { display: 'none' } : undefined}>
       <input ref={fileInput} type="file" multiple hidden accept=".md,.markdown,.txt,.pdf,.docx,.xlsx,.csv" onChange={onFiles} />
       <div className="harness-side">
         {info && (
@@ -264,7 +273,7 @@ export function HarnessTab({ scope = '', info, onChanged, onEdit, onDelete }: {
           <Section title="파일을 고르세요">
             <div className="muted small" style={{ marginTop: 8 }}>
               왼쪽에서 지침 · 용도 · 자료를 고르면 여기서 마크다운으로 고칩니다. 위쪽 <code className="inline">---</code> 사이는 머리말
-              (title · description · tags / 용도는 name · description · tools / 명령은 description · argument-hint / 폴더 지침은 companies), 그 아래가 본문입니다.
+              (title · description · tags / 용도는 name · description · tools / 명령은 description · argument-hint · role(실행할 용도) / 폴더 지침은 companies), 그 아래가 본문입니다.
             </div>
           </Section>
         ) : (
@@ -282,7 +291,7 @@ export function HarnessTab({ scope = '', info, onChanged, onEdit, onDelete }: {
       {scopeOf && <ScopeModal folder={scopeOf} scope={scope} companies={companies} onClose={() => setScopeOf(null)}
         onSaved={() => { setScopeOf(null); load(); }} />}
     </div>
-  );
+  </>);
 }
 
 function ScopeModal({ folder, scope, companies, onClose, onSaved }: {

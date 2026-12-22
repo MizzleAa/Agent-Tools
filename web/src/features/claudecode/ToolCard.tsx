@@ -1,12 +1,14 @@
 // 도구 호출 카드 (대화 화면의 details.tool 모양 그대로) + 코드 색 구분 · 수정 비교
-import { memo, useMemo, type ReactNode } from 'react';
+import { memo, useMemo, useState, type ReactNode } from 'react';
 import { tokenize } from '@/features/files/highlight';
+import { toolLabel } from '@/lib/labels';
 import { CopyButton } from '@/ui/CopyButton';
 import { Icon, Spinner } from '@/ui/Icon';
-import { Markdown } from '@/ui/Markdown';
+import { ImageViewer } from '@/ui/ImageViewer';
+import { Markdown, ToolText } from '@/ui/Markdown';
 import type { ChatItem } from './items';
 import { diffLines, diffStats, diffView, langOf, TOOL_LABEL, toolSummary } from './lib';
-import type { ToolResultBlock, ToolUseBlock } from './types';
+import type { ImageBlock, ToolResultBlock, ToolUseBlock } from './types';
 
 type Input = Record<string, unknown>;
 const s = (v: unknown) => (typeof v === 'string' ? v : v == null ? '' : JSON.stringify(v, null, 2));
@@ -81,18 +83,38 @@ export function ToolInput({ use }: { use: ToolUseBlock }) {
   }
 }
 
+/** 도구가 돌려준 그림 — 격자로, 누르면 크게 */
+function ResultImages({ images }: { images: ImageBlock[] }) {
+  const [open, setOpen] = useState<number | null>(null);
+  const items = images.filter((im) => im.data).map((im, i) => ({ src: `data:${im.media_type};base64,${im.data}`, label: `이미지 ${i + 1}` }));
+  const left = images.length - items.length;
+  return (
+    <>
+      {items.length > 0 && (
+        <div className={`cc-result-imgs${items.length > 1 ? ' many' : ''}`}>
+          {items.map((im, i) => (
+            <button key={i} type="button" onClick={() => setOpen(i)} aria-label={`${im.label} 크게 보기`}><img src={im.src} alt={im.label} /></button>
+          ))}
+        </div>
+      )}
+      {left > 0 && <div className="muted small">너무 커서 보여 주지 못한 그림 {left}장</div>}
+      {open !== null && <ImageViewer items={items} index={open} onIndex={setOpen} onClose={() => setOpen(null)} />}
+    </>
+  );
+}
+
 function ToolResult({ use, result }: { use: ToolUseBlock; result: ToolResultBlock }) {
   const input = use.input as Input;
   const text = result.content || (result.is_error ? '(오류)' : '(출력 없음)');
   const more = result.truncated && <div className="muted small">… 결과가 길어 앞부분만 보여 줍니다.</div>;
-  const imgs = result.images?.map((im, i) => (im.data ? <img key={i} className="cc-result-img" src={`data:${im.media_type};base64,${im.data}`} alt="" /> : null));
+  const imgs = result.images?.length ? <ResultImages images={result.images} /> : null;
   if (result.is_error) return <><div className="lbl">결과</div><pre className="block err-text">{text}</pre>{more}</>;
   switch (use.name) {
     case 'Read': return <><Code code={stripLineNumbers(text)} lang={langOf(s(input.file_path))} max={420} />{more}{imgs}</>;
     case 'Edit': case 'MultiEdit': case 'Write': case 'Patch': case 'TodoWrite': return result.is_error ? <div className="muted small">{result.content}</div> : null;
     case 'Task': case 'Agent': case 'ExitPlanMode': return result.content ? <><div className="lbl">결과</div><div className="interim"><Markdown text={result.content} /></div></> : null;
     case 'AskUserQuestion': return <div className="muted small">{result.content}</div>;
-    default: return <><div className="lbl">결과</div><pre className="block">{text}</pre>{more}{imgs}</>;
+    default: return <><div className="lbl">결과</div><ToolText tool={use.name} text={text} />{more}{imgs}</>;
   }
 }
 
@@ -103,7 +125,8 @@ export const ToolCard = memo(function ToolCard({ item, cwd, running, waiting, re
 }) {
   const { use, result, streamingInput, children } = item;
   const input = use.input as Input;
-  const open = OPEN_BY_DEFAULT.has(use.name) || Boolean(result?.is_error) || waiting || children.length > 0;
+  const pictures = use.name.startsWith('mcp__') && Boolean(result?.images?.length);   // 보여 달라고 한 그림은 펼쳐 둔다
+  const open = OPEN_BY_DEFAULT.has(use.name) || Boolean(result?.is_error) || waiting || children.length > 0 || pictures;
   const state = result ? (result.is_error ? 'fail' : 'ok') : waiting ? 'wait' : '';
   let meta = '';
   if (use.name === 'Edit') { const d = diffStats(diffLines(s(input.old_string), s(input.new_string))); meta = `+${d.add} −${d.del}`; }
@@ -115,7 +138,7 @@ export const ToolCard = memo(function ToolCard({ item, cwd, running, waiting, re
           {result ? <Icon name={result.is_error ? 'x' : 'check'} size={15} /> : waiting ? <Icon name="hand" size={15} />
             : running || streamingInput !== undefined ? <Spinner /> : <Icon name={ICON[use.name] ?? 'terminal'} size={15} />}
         </span>
-        <span className="tool-label">{TOOL_LABEL[use.name] ?? use.name}</span>
+        <span className="tool-label">{TOOL_LABEL[use.name] ?? toolLabel(use.name)}</span>
         <span className="tool-sum" title={toolSummary(use.name, input)}>{toolSummary(use.name, input, cwd)}</span>
         <span className="tool-meta">{waiting ? '승인 대기' : meta}</span>
         <Icon name="chevron" size={14} className="chev" />

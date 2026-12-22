@@ -3,15 +3,15 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, type RunEvent } from '@/api';
 import { fmtArgs, toolSummary } from '@/lib/format';
-import { PERM, STATUS, TOOL_LABEL } from '@/lib/labels';
+import { PERM, STATUS, toolLabel } from '@/lib/labels';
 import { CopyButton } from '@/ui/CopyButton';
 import { Icon, Spinner } from '@/ui/Icon';
-import { Markdown } from '@/ui/Markdown';
+import { Markdown, ToolText } from '@/ui/Markdown';
 import { useUi } from '@/ui/UiProvider';
 import { ImageGallery } from './ImageGallery';
 import { buildTurn, finalNotice, type Item, type NodeItem, nodeOk, STUCK, type ToolItem, type TurnModel } from './turnModel';
 
-export interface ContinueOptions { workflow?: string; resume?: boolean }
+export interface ContinueOptions { workflow?: string; resume?: boolean; profile?: string }
 
 export function TurnView({ events, live, isLast, onContinue }: {
   events: RunEvent[]; live: boolean; isLast: boolean; onContinue: (text: string, extra?: ContinueOptions) => void;
@@ -66,7 +66,7 @@ function ToolView({ item, runId, live }: { item: ToolItem; runId: string; live: 
         <span className={`tool-icon ${state}`}>
           {result ? <Icon name={result.ok ? 'check' : 'x'} size={15} /> : waiting ? <Icon name="hand" size={15} /> : <Spinner />}
         </span>
-        <span className="tool-label">{TOOL_LABEL[call.name] ?? call.name}</span>
+        <span className="tool-label">{toolLabel(call.name)}</span>
         <span className="tool-sum">{toolSummary(call.name, call.arguments)}</span>
         <span className="tool-meta" title={`권한: ${PERM[call.permission] ?? call.permission}`}>{result ? `${result.seconds.toFixed(1)}s` : ''}</span>
         <Icon name="chevron" size={14} className="chev" />
@@ -75,7 +75,7 @@ function ToolView({ item, runId, live }: { item: ToolItem; runId: string; live: 
         <div className="lbl">입력</div>
         <pre className="block">{fmtArgs(call.arguments)}</pre>
         {approval && <ApprovalPanel runId={runId} callId={call.call_id} reason={approval.reason} always={!!approval.always_ask} approved={approved} live={live} />}
-        {result && <><div className="lbl">결과</div><pre className="block">{result.output}</pre></>}
+        {result && <><div className="lbl">결과</div><ToolText tool={call.name} text={result.output} /></>}
       </div>
     </details>
   );

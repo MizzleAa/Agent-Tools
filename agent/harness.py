@@ -450,8 +450,13 @@ def project_instructions(workdir: Path | None, stop_at: Path | None, max_chars: 
 
 # ───────────────────────── 명령 (commands/*.md)
 
+def command_role(meta: dict[str, Any]) -> str:
+    """명령 머리말의 role: (또는 agent:) — 이 명령을 실행할 용도. 없으면 '' (입력창에서 고른 용도)."""
+    return str(meta.get("role") or meta.get("agent") or "").strip()
+
+
 def commands(audience: str | None, scopes: list[str] | None = None) -> list[dict[str, Any]]:
-    """입력창 '/<이름>' 명령 [{name, description, hint, body, scope}] — 모양은 Claude Code 의 .claude/commands/*.md 와 같다.
+    """입력창 '/<이름>' 명령 [{name, description, hint, body, scope, role}] — 모양은 Claude Code 의 .claude/commands/*.md 와 같다.
     화면이 본문을 펼쳐(인자는 $ARGUMENTS 자리에) 요청으로 보내므로 모델(로컬 · 외부 · CLI)과 상관없이 같게 쓴다.
     대상 회사는 자료처럼 폴더(commands/ 또는 그 위) 설정을 따른다."""
     out = []
@@ -465,7 +470,7 @@ def commands(audience: str | None, scopes: list[str] | None = None) -> list[dict
             continue
         hint = meta.get("argument-hint") or meta.get("argument_hint") or ""
         out.append({"name": name, "description": str(meta.get("description") or d.title), "hint": str(hint),
-                    "body": body.strip(), "scope": d.scope})
+                    "body": body.strip(), "scope": d.scope, "role": command_role(meta)})
     return out
 
 

@@ -25,6 +25,10 @@ export const TOOL_LABEL: Record<string, string> = {
   read_standard: '규격 읽기', show_images: '이미지 표시',
 };
 
+/** 도구 이름 → 화면 이름. MCP 도구(mcp__<서버>__<도구>)는 'MCP · <도구>' */
+export const toolLabel = (name: string): string =>
+  TOOL_LABEL[name] ?? (name.startsWith('mcp__') ? `MCP · ${name.split('__').slice(2).join('__')}` : name);
+
 export const SUGGEST: Record<string, string[]> = {
   general: ['workspace 폴더에 뭐가 있는지 정리해줘', '최근에 바뀐 파일 5개 알려줘'],
   coder: ['numbers.txt 숫자 합계를 파이썬으로 계산해줘', '간단한 PyQt5 사진 뷰어 만들어줘'],

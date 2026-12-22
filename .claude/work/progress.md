@@ -167,3 +167,22 @@ CLI 명령(그대로 CLI 로 보냄) + 웹 명령(입력창 선택 칸 바꾸기
 - [x] 에이전트: MCP 결과에서 계정 아이디는 가리지 않는다 (활동 결과에 사람 이름으로 나온다 — 비밀번호 · 토큰만 가림)
 - [x] 실제 모델(qwen3.5-9b) 시험: 일별 통계 2스텝 · 본인 활동 2스텝 · 다른 사람(관리자 아님) → 권한 안내 · partial
 - [ ] 사용자 몫: 다른 사람 활동 · 사람 목록은 관리자 계정으로 사내 API 계정을 바꿔야 보인다
+
+---
+
+# MCP 도구 더 + 하네스 맵 (2026-12-22 요청: "이어서 할 수 있는 기능 최대한 + 프로젝트 하네스 노드를 맵으로. 현 코드 하네스 업데이트 후 진행")
+
+브랜치 feat/mcp-client 에 이어서 (실서버가 이 브랜치로 돈다 — 끝나면 실서버 재시작). 사내 세부는 `.claude/work/mcp_dldata.local.md`.
+
+- [x] 1 하네스 갱신 (먼저): 용도 4개 (dataset 만들기 · stats 통계 · explore 둘러보기 · organize 정리) · 명령 머리말 role: · 새 명령 · 자료
+- [x] 2 MCP 서버 도구 더 (저장소 밖): 읽기 dataset_summary · dataset_images · image_info · list_groups · list_class_sets · compare_periods ·
+      attribute_breakdown / 바꿈(승인) copy_dataset · update_dataset · remove_images_from_dataset · create_group · add_datasets_to_group — 가짜 API 시험
+- [x] 3 명령 → 용도: 하네스 명령 머리말 role 을 API · 입력창이 따름 (그 명령을 쓰면 그 용도로 실행)
+- [x] 4 하네스 맵: GET /api/v1/harness/map?scope= (노드 · 선) + 설정 › 하네스 '맵' (SVG, 노드를 누르면 그 파일 · 도구 설명)
+- [x] 4-1 (추가 요청) 표를 깔끔하게: 제목 바로 아래(빈 줄 없이) 쓴 표도 표로 · 숫자 칸 오른쪽 맞춤 · 줄무늬 · 합계 줄 · 짧은 칸은 한 줄로 · 도구 카드의 표도
+- [x] 4-2 (추가 요청) "라벨링한 이미지 보여줘": MCP 결과의 이미지를 실행 폴더에 저장해 대화에 그림으로(크게 보기 · ← →) · 라벨을 그린 이미지를 주는 도구 ·
+      하네스 명령 `/라벨보기` · `/이미지보기` · CLI(Codex · Antigravity) 도구 결과의 이미지 · 보내기 단추로도 '/' 명령이 펼쳐지게 (고침)
+- [x] 5-1 확인: pytest 745 통과 · vitest 45 · tsc · build · 실제 모델(라벨보기 · 이미지보기 · 일별통계) · 화면 1400 / 760 px (시험 서버 8766)
+- [ ] 5-2 설명서(docs/사용자설명서.md)에 맵 · 명령 role · 이미지 + 캡처(예시 데이터) · 실제 CLI 로 이미지 결과 확인(예시 데이터만)
+- [ ] 5-3 push · Actions 초록 · 실서버 재시작 (실행 · CLI 세션 없는지 확인 뒤)
+- [ ] 6 보고 · 메모리

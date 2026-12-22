@@ -11,8 +11,14 @@ export function fmtArgs(args: Record<string, unknown> | undefined): string {
   return JSON.stringify(args, null, 2);
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f-]{27}$/i;
+/** MCP 도구 호출 한 줄 요약: 글자 인자만 (알아볼 수 없는 id 는 빼고). 예) Dent · 2026-12-17 · 2026-12-18 */
+export const mcpSummary = (args: Record<string, unknown>): string =>
+  Object.values(args).flat().filter((v): v is string => typeof v === 'string' && v.trim() !== '' && !UUID.test(v.trim())).join(' · ').split('\n')[0].slice(0, 140);
+
 /** 도구 호출 한 줄 요약 (접힌 칸 제목) */
 export function toolSummary(name: string, args: Record<string, unknown> = {}): string {
+  if (name.startsWith('mcp__')) return mcpSummary(args);
   if (name === 'api_get' || name === 'api_send') return `${args.method ? `${args.method} ` : ''}${args.api ?? ''}${args.path ?? ''}`;
   for (const k of ['command', 'path', 'url', 'host', 'query', 'name', 'name_pattern', 'code']) {
     const v = args[k];

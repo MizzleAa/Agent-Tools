@@ -1,5 +1,6 @@
 // 승인 요청 · 질문 · 계획 승인 (입력창 위). 승인 절차를 건너뛰는 기능은 없다 — 사람이 직접 고른다.
 import { useState } from 'react';
+import { toolLabel } from '@/lib/labels';
 import { Markdown } from '@/ui/Markdown';
 import { resolvePermission } from './actions';
 import { shortPath, suggestionLabel, TOOL_LABEL, toolSummary } from './lib';
@@ -87,7 +88,7 @@ export function PermissionPanel({ pending, sessionId, cwd }: { pending: Permissi
   const req = pending[0];
   if (!req) return null;
   const title = req.kind === 'question' ? 'Claude 가 질문했습니다' : req.kind === 'plan' ? '계획을 검토하고 승인해 주세요'
-    : `승인이 필요합니다 — ${TOOL_LABEL[req.tool_name] ?? req.tool_name}`;
+    : `승인이 필요합니다 — ${TOOL_LABEL[req.tool_name] ?? toolLabel(req.tool_name)}`;
   return (
     <div className="approval cc-approval" role="alertdialog" aria-label={title}>
       <span className="reason">{title}{req.kind === 'permission' && <code className="inline cc-perm-sum">{toolSummary(req.tool_name, req.input, cwd)}</code>}

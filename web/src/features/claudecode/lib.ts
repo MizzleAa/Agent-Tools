@@ -1,4 +1,5 @@
 // Claude Code(CLI) 화면 도우미: 상태 이름 · 도구 요약 · '항상 허용' 문장 · 줄 비교(diff) · 시간·비용 표시
+import { mcpSummary } from '@/lib/format';
 import type { CcStatus, SessionStatus } from './api';
 import type { PermissionSuggestion } from './types';
 
@@ -128,6 +129,7 @@ export const TOOL_LABEL: Record<string, string> = {
 };
 
 export function toolSummary(name: string, input: Input, cwd?: string | null): string {
+  if (name.startsWith('mcp__')) return mcpSummary(input);
   switch (name) {
     case 'Bash': case 'PowerShell': return str(input.command);
     case 'Read': case 'Write': case 'Edit': case 'MultiEdit': case 'NotebookEdit': return shortPath(str(input.file_path ?? input.notebook_path), cwd);

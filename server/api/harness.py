@@ -14,8 +14,9 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import Field
 
-from agent import harness
+from agent import harness, harness_map
 from agent.profiles import list_profiles, load_profile
+from server import deps
 from server.api.common import ApiModel, ERRORS, Ok
 
 router = APIRouter(prefix="/harness", tags=["harness"], responses=ERRORS)
@@ -71,6 +72,36 @@ class ScopeUpdate(ApiModel):
     kind: Literal["company", "project"] | None = None
     companies: list[str] | None = None
     description: str | None = None
+
+
+class MapItem(ApiModel):
+    title: str
+    path: str
+
+
+class MapNode(ApiModel):
+    id: str
+    kind: Literal["harness", "command", "workflow", "role", "tool", "server", "docs"]
+    title: str
+    description: str
+    path: str = Field(description="고칠 파일 (하네스 안 경로, 없으면 '')")
+    scope: str = Field(description="그 파일이 든 하네스 ('' = 공통)")
+    access: Literal["", "read", "approve"] = Field(description="도구: read = 바로 실행 · approve = 승인이 필요할 수 있음 · '' = 모름")
+    problem: str = Field(description="끊긴 곳 (없는 용도 · 없는 도구 · 꺼진 서버 …). 비면 정상")
+    note: str
+    items: list[MapItem] = Field(description="자료 폴더의 파일")
+
+
+class MapEdge(ApiModel):
+    source: str
+    target: str
+
+
+class HarnessMap(ApiModel):
+    scope: str
+    title: str
+    nodes: list[MapNode]
+    edges: list[MapEdge]
 
 
 class HarnessFile(ApiModel):
@@ -178,6 +209,15 @@ def delete_scope(scope_id: str) -> Ok:
 @router.get("", response_model=HarnessTree, summary="하네스 폴더·파일 목록")
 def tree(scope: str = SCOPE_Q) -> HarnessTree:
     return _tree(scope)
+
+
+@router.get("/map", response_model=HarnessMap, summary="하네스 맵 — 명령 · 워크플로 → 용도 → 도구 → MCP 서버, 자료 (노드 · 선)")
+def harness_map_(scope: str = SCOPE_Q,
+                 probe: bool = Query(False, description="연결돼 있지 않은 MCP 서버에 연결해 도구를 대조한다")) -> HarnessMap:
+    _need(scope)
+    m = harness_map.build(deps.load_settings(), scope, probe)
+    return HarnessMap(scope=m.scope, title=m.title, nodes=[MapNode(**x) for x in harness.asdicts(list(m.nodes.values()))],
+                      edges=[MapEdge(source=a, target=b) for a, b in m.edges])
 
 
 @router.get("/file", response_model=HarnessFileOut, summary="하네스 파일 읽기")

@@ -3154,6 +3154,12 @@
             "title": "Name",
             "type": "string"
           },
+          "role": {
+            "default": "",
+            "description": "이 명령을 실행할 용도 (머리말 role). '' = 입력창에서 고른 용도",
+            "title": "Role",
+            "type": "string"
+          },
           "scope": {
             "description": "어느 하네스 ('' = 공통)",
             "title": "Scope",
@@ -3165,7 +3171,8 @@
           "description",
           "hint",
           "body",
-          "scope"
+          "scope",
+          "role"
         ],
         "title": "HarnessCommand",
         "type": "object"
@@ -3369,6 +3376,40 @@
           "mcp"
         ],
         "title": "HarnessInfo",
+        "type": "object"
+      },
+      "HarnessMap": {
+        "properties": {
+          "edges": {
+            "items": {
+              "$ref": "#/components/schemas/MapEdge"
+            },
+            "title": "Edges",
+            "type": "array"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/MapNode"
+            },
+            "title": "Nodes",
+            "type": "array"
+          },
+          "scope": {
+            "title": "Scope",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scope",
+          "title",
+          "nodes",
+          "edges"
+        ],
+        "title": "HarnessMap",
         "type": "object"
       },
       "HarnessScope": {
@@ -4100,6 +4141,122 @@
           "seconds"
         ],
         "title": "LoginState",
+        "type": "object"
+      },
+      "MapEdge": {
+        "properties": {
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "target": {
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "target"
+        ],
+        "title": "MapEdge",
+        "type": "object"
+      },
+      "MapItem": {
+        "properties": {
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "path"
+        ],
+        "title": "MapItem",
+        "type": "object"
+      },
+      "MapNode": {
+        "properties": {
+          "access": {
+            "description": "도구: read = 바로 실행 · approve = 승인이 필요할 수 있음 · '' = 모름",
+            "enum": [
+              "",
+              "read",
+              "approve"
+            ],
+            "title": "Access",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "items": {
+            "description": "자료 폴더의 파일",
+            "items": {
+              "$ref": "#/components/schemas/MapItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "kind": {
+            "enum": [
+              "harness",
+              "command",
+              "workflow",
+              "role",
+              "tool",
+              "server",
+              "docs"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "path": {
+            "description": "고칠 파일 (하네스 안 경로, 없으면 '')",
+            "title": "Path",
+            "type": "string"
+          },
+          "problem": {
+            "description": "끊긴 곳 (없는 용도 · 없는 도구 · 꺼진 서버 …). 비면 정상",
+            "title": "Problem",
+            "type": "string"
+          },
+          "scope": {
+            "description": "그 파일이 든 하네스 ('' = 공통)",
+            "title": "Scope",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "description",
+          "path",
+          "scope",
+          "access",
+          "problem",
+          "note",
+          "items"
+        ],
+        "title": "MapNode",
         "type": "object"
       },
       "McpChoice": {
@@ -15781,6 +15938,93 @@
           }
         },
         "summary": "폴더의 대상 회사 정하기 (빈 목록 = 모두)",
+        "tags": [
+          "harness"
+        ]
+      }
+    },
+    "/api/v1/harness/map": {
+      "get": {
+        "operationId": "harness_map__api_v1_harness_map_get",
+        "parameters": [
+          {
+            "description": "'' = 공통 하네스, 그 밖에는 회사·프로젝트 하네스 이름 (GET /harness/scopes)",
+            "in": "query",
+            "name": "scope",
+            "required": false,
+            "schema": {
+              "default": "",
+              "description": "'' = 공통 하네스, 그 밖에는 회사·프로젝트 하네스 이름 (GET /harness/scopes)",
+              "title": "Scope",
+              "type": "string"
+            }
+          },
+          {
+            "description": "연결돼 있지 않은 MCP 서버에 연결해 도구를 대조한다",
+            "in": "query",
+            "name": "probe",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "연결돼 있지 않은 MCP 서버에 연결해 도구를 대조한다",
+              "title": "Probe",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HarnessMap"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "입력이 잘못됨"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "토큰이 없거나 허용되지 않은 Host"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "대상이 없음"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "지금은 할 수 없음 (실행 중 등)"
+          }
+        },
+        "summary": "하네스 맵 — 명령 · 워크플로 → 용도 → 도구 → MCP 서버, 자료 (노드 · 선)",
         "tags": [
           "harness"
         ]

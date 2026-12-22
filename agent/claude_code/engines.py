@@ -750,10 +750,28 @@ def tool_use(tid: str, name: str, tool_input: dict[str, Any]) -> dict[str, Any]:
     return {"type": "tool_use", "id": tid, "name": name, "input": tool_input}
 
 
-def tool_result(tid: str, content: str, is_error: bool = False) -> dict[str, Any]:
+def tool_result(tid: str, content: str, is_error: bool = False, images: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     from .transcript import _truncate
     text, cut = _truncate(content or "")
-    return {"type": "tool_result", "tool_use_id": tid, "is_error": is_error, "content": text, "truncated": cut}
+    return {"type": "tool_result", "tool_use_id": tid, "is_error": is_error, "content": text, "truncated": cut,
+            **({"images": images} if images else {})}
+
+
+def mcp_blocks(blocks: Any) -> tuple[str, list[dict[str, Any]]]:
+    """MCP 표준 결과 블록들 → (글, 화면에 그릴 이미지). 이미지 바이트(base64)를 글로 풀어 쓰지 않는다."""
+    from .transcript import _image_block
+    texts: list[str] = []
+    images: list[dict[str, Any]] = []
+    for b in blocks if isinstance(blocks, list) else []:
+        if not isinstance(b, dict):
+            continue
+        if b.get("type") == "text":
+            texts.append(str(b.get("text") or ""))
+        elif b.get("type") == "image":
+            images.append(_image_block({"type": "base64", "media_type": b.get("mimeType") or "image/png", "data": b.get("data")}))
+        else:
+            texts.append(json.dumps(b, ensure_ascii=False)[:2000])
+    return "\n".join(texts), images
 
 
 def usage_out(input_tokens: int | None, output_tokens: int | None, cached: int | None = None) -> dict[str, Any]:
@@ -901,7 +919,11 @@ class CodexDriver(Driver):
                 self.changes[iid] = changes
                 name, inp = _codex_patch(changes)
                 s.message(assistant([tool_use(iid, name, inp)], self.model))
-            elif t in ("mcpToolCall", "webSearch", "dynamicToolCall", "imageGeneration"):
+            elif t == "mcpToolCall":   # 이름은 Claude Code · 이 에이전트와 같게 (mcp__서버__도구)
+                args = item.get("arguments")
+                s.message(assistant([tool_use(iid, f"mcp__{item.get('server')}__{item.get('tool')}",
+                                              args if isinstance(args, dict) else {"arguments": args} if args else {})], self.model))
+            elif t in ("webSearch", "dynamicToolCall", "imageGeneration"):
                 inp = {k: v for k, v in item.items() if k not in ("id", "type", "status", "result", "error")}
                 s.message(assistant([tool_use(iid, {"webSearch": "WebSearch"}.get(t, item.get("tool") or t), inp)], self.model))
         elif method in ("item/agentMessage/delta", "item/reasoning/summaryTextDelta", "item/reasoning/textDelta"):
@@ -928,7 +950,15 @@ class CodexDriver(Driver):
                 status = item.get("status")
                 s.message(results([tool_result(iid, {"completed": "적용함", "declined": "사용자가 거부해 적용하지 않음"}.get(status, str(status)),
                                                status != "completed")]))
-            elif t in ("mcpToolCall", "webSearch", "dynamicToolCall", "imageGeneration"):
+            elif t == "mcpToolCall":
+                res, err = item.get("result") or {}, item.get("error")
+                text, images = mcp_blocks(res.get("content")) if isinstance(res, dict) else (str(res), [])
+                if not text and not images and isinstance(res, dict) and res.get("structuredContent") is not None:
+                    text = json.dumps(res["structuredContent"], ensure_ascii=False, indent=1)
+                if err:
+                    text = "\n".join(x for x in (text, str(err.get("message") or err) if isinstance(err, dict) else str(err)) if x)
+                s.message(results([tool_result(iid, text, bool(err) or item.get("status") == "failed", images)]))
+            elif t in ("webSearch", "dynamicToolCall", "imageGeneration"):
                 res = item.get("result") or item.get("error") or item.get("query") or ""
                 s.message(results([tool_result(iid, res if isinstance(res, str) else json.dumps(res, ensure_ascii=False)[:20000],
                                                bool(item.get("error")))]))
@@ -1221,15 +1251,17 @@ class GeminiDriver(Driver):
         self.done_tools.add(tid)
         if tid not in self.seen_tools:
             self._tool_started(call)
-        texts = []
+        texts, images = [], []
         for c in call.get("content") or []:
-            if c.get("type") == "content" and (c.get("content") or {}).get("type") == "text":
-                texts.append(c["content"].get("text") or "")
+            if c.get("type") == "content":
+                text, got = mcp_blocks([c.get("content")])
+                texts += [text] if text else []
+                images += got
             elif c.get("type") == "diff":
                 texts.append(f"변경: {c.get('path')}")
         status = call.get("status")
         self.sink.message(results([tool_result(tid, "\n".join(texts) or ("완료" if status == "completed" else str(status)),
-                                               status == "failed")]))
+                                               status == "failed", images)]))
 
     def _on_note(self, method: str, p: dict[str, Any]) -> None:
         if method != "session/update":

@@ -13,11 +13,14 @@
 연결 열쇠 = 서버 이름 + 넘긴 값의 해시 — 설정·계정이 바뀌면(로그인 모드에서 사람마다 계정이 다르면) 따로 띄운다.
 오래 안 쓴 연결은 닫고, 죽은 서버는 다음 호출에서 다시 띄운다.
 비밀 값(${secret:…} · 이어 둔 사내 API 의 계정)은 서버 프로세스의 환경변수 · HTTP 헤더로만 넘기고, 도구 결과에 섞여 오면 가린다.
+결과에 든 이미지는 실행 폴더에 저장해 대화 화면에 붙이고(image_store — 사내 API 이미지와 같은 길), 모델에게는 한 줄 설명만 준다.
 """
 from __future__ import annotations
 
 import asyncio
 import atexit
+import base64
+import binascii
 import concurrent.futures
 import hashlib
 import json
@@ -28,11 +31,11 @@ import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, Callable, Iterable
 
 from pydantic import BaseModel
 
-from agent import config
+from agent import config, image_store, imaging
 from agent.config import McpServer, Settings
 from agent.tools.base import Failed, Tool, ToolContext, ToolError, _strip_titles
 
@@ -430,6 +433,11 @@ class Hub:
         return [{"name": c.launch.server.name, "alive": c.alive, "tools": len(c.tools),
                  "started": c.started, "idle": round(time.monotonic() - c.last_used)} for c in list(self._conns.values())]
 
+    def known(self, server: McpServer) -> list[dict[str, Any]] | None:
+        """이미 연결돼 있으면 그 서버의 도구 [{name, description, read}], 아니면 None (새로 띄우지 않는다)."""
+        conn = next((c for c in list(self._conns.values()) if c.launch.server.name == server.name and c.alive), None)
+        return _listing(conn.tools, server) if conn else None
+
     def close(self, name: str) -> None:
         """그 이름의 연결을 모두 닫는다 (설정을 바꾸거나 지웠을 때)."""
         if self._loop is None:
@@ -508,7 +516,7 @@ class McpTool(Tool):
         except ConnectError as e:
             raise ToolError(str(e)) from e
         res = hub.call(launch, self.remote, args, read=self.permission == "read", cancel=ctx.cancel)
-        return result_text(res, launch.secrets)
+        return result_text(res, launch.secrets, lambda blocks: _show(ctx, server, self.remote, blocks))
 
 
 def _model_schema(schema: dict[str, Any] | None) -> dict[str, Any]:
@@ -557,15 +565,56 @@ def _check_args(args: dict[str, Any], schema: dict[str, Any]) -> None:
         pass   # 서버가 준 스키마가 이상하면 서버에 맡긴다
 
 
-def result_text(res: Any, secrets: set[str] = frozenset()) -> str:
-    """MCP 도구 결과 → 모델에게 줄 글. 실패(isError)는 글은 그대로 두고 실패 표시(Failed)."""
+def _show(ctx: ToolContext, server: McpServer, remote: str, blocks: list[Any]) -> str:
+    """도구가 준 이미지를 실행 폴더에 저장하고 대화 화면에 붙인다 → 모델에게 줄 설명. 바이트는 모델 입력 · 실행 기록에 넣지 않는다.
+    이름은 블록의 _meta.title (없으면 도구 이름 + 번호)."""
+    seen: dict[str, int] = ctx.memo.setdefault("mcp_images", {})   # 소형 모델은 같은 도구를 또 부른다 — 같은 그림은 한 번만 붙인다
+    added: list[dict[str, Any]] = []
+    again = over = 0
+    for n, block in enumerate(blocks, 1):
+        try:
+            data = base64.b64decode(getattr(block, "data", "") or "", validate=True)
+        except (binascii.Error, ValueError):
+            data = b""
+        key = hashlib.sha256(data).hexdigest()
+        if data and key in seen:
+            again += 1
+            continue
+        if image_store.room(ctx.memo) <= 0:
+            over += 1
+            continue
+        fmt = imaging.sniff(data)
+        title = str((getattr(block, "meta", None) or {}).get("title") or f"{remote} {n}")[:200]
+        entry = image_store.record(ctx.memo, ctx.run_dir, f"MCP {server.title or server.name}", remote, ok=bool(fmt),
+                                   reason="" if fmt else "이미지가 아닌 데이터", data=data, fmt=fmt, label=title)
+        added.append(entry)
+        if entry["ok"]:
+            seen[key] = entry["id"]
+    ok = [e for e in added if e["ok"]]
+    out = []
+    if ok:
+        out.append(f"🖼 이미지 {len(ok)}장을 대화 화면에 붙였습니다 ({', '.join(e['label'] for e in ok)}).")
+    if again:
+        out.append(f"🖼 이미지 {again}장은 이미 대화 화면에 붙어 있어 다시 붙이지 않았습니다.")
+    if over:
+        out.append(f"이미지 {over}장은 한 실행에서 붙일 수 있는 수({image_store.MAX_PER_RUN}장)를 넘어 붙이지 않았습니다.")
+    out += [image_store.line_for(e) for e in added if not e["ok"]]
+    if ok or again:
+        out.append("너는 이미지 내용을 볼 수 없다 — 무엇이 찍혔는지 짐작해 쓰지 말고 도구가 준 글만 옮긴다.")
+    return "\n".join(out)
+
+
+def result_text(res: Any, secrets: set[str] = frozenset(), show: Callable[[list[Any]], str] | None = None) -> str:
+    """MCP 도구 결과 → 모델에게 줄 글. 실패(isError)는 글은 그대로 두고 실패 표시(Failed).
+    show(이미지 블록들) = 화면에 붙이고 설명을 돌려주는 함수 (없으면 이미지는 글로만 알린다)."""
     parts: list[str] = []
+    images: list[Any] = []
     for block in getattr(res, "content", None) or []:
         kind = getattr(block, "type", "")
         if kind == "text":
             parts.append(block.text)
         elif kind == "image":
-            parts.append(f"(이미지 {getattr(block, 'mime_type', '')} — 글이 아니라 모델은 볼 수 없습니다)")
+            images.append(block)
         elif kind == "audio":
             parts.append("(소리 — 모델은 들을 수 없습니다)")
         elif kind == "resource":
@@ -573,6 +622,8 @@ def result_text(res: Any, secrets: set[str] = frozenset()) -> str:
             parts.append(getattr(r, "text", None) or f"(파일 {getattr(r, 'uri', '')} — 글이 아님)")
         elif kind == "resource_link":
             parts.append(f"(링크: {getattr(block, 'uri', '')})")
+    if images:
+        parts.append(show(images) if show else f"(이미지 {len(images)}장 — 모델은 볼 수 없습니다)")
     structured = getattr(res, "structured_content", None)
     if structured is not None and not any(p.strip() for p in parts):
         parts.append(json.dumps(structured, ensure_ascii=False, indent=1))
@@ -655,6 +706,11 @@ def tools_for(settings: Settings, wanted_refs: list[str]) -> tuple[dict[str, Mcp
     return a.tools, a.problems
 
 
+def _listing(tools: list[Any], server: McpServer) -> list[dict[str, Any]]:
+    return [{"name": t.name, "description": (t.description or "").strip(),
+             "read": bool(getattr(t.annotations, "read_only_hint", False)) or t.name in server.read_tools} for t in tools]
+
+
 def probe(settings: Settings, name: str) -> dict[str, Any]:
     """관리 화면 '연결 시험': 서버를 띄워(붙어) 도구 목록을 본다. 실패하면 error 에 이유."""
     server = next((s for s in settings.mcp_servers if s.name == name), None)
@@ -667,9 +723,7 @@ def probe(settings: Settings, name: str) -> dict[str, Any]:
     info = conn.server_info
     return {"ok": True, "error": "", "instructions": conn.instructions,
             "server": {"name": getattr(info, "name", ""), "version": getattr(info, "version", "")} if info else None,
-            "tools": [{"name": t.name, "description": (t.description or "").strip(),
-                       "read": bool(getattr(t.annotations, "read_only_hint", False)) or t.name in server.read_tools}
-                      for t in conn.tools]}
+            "tools": _listing(conn.tools, server)}
 
 
 def section(attached: Attached | None, pending_refs: list[str]) -> str:

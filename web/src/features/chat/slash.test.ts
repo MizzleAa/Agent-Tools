@@ -67,13 +67,14 @@ describe('slash commands', () => {
     const list = [
       { name: 'report', description: '공통 보고', body: 'A', scope: '' },
       { name: 'report', description: '회사 보고', body: 'B', scope: 'acme' },
-      { name: 'deploy', description: 'X 배포', body: 'C', scope: 'proj-x' },
+      { name: 'deploy', description: 'X 배포', body: 'C', scope: 'proj-x', role: 'ops' },
       { name: 'other', description: '안 붙는 하네스', body: 'D', scope: 'proj-y' },
       { name: 'compact', description: '하네스 요약', body: 'E', scope: '' },
     ];
     const hs = [{ id: 'acme', title: 'ACME', auto: true }, { id: 'proj-x', title: '프로젝트 X', auto: false }, { id: 'proj-y', title: 'Y', auto: false }];
     const got = harnessCommands(list, hs, 'proj-x');
     expect(got.map((c) => [c.name, c.body])).toEqual([['report', 'B'], ['compact', 'E'], ['deploy', 'C']]);
+    expect(got.map((c) => c.role)).toEqual([undefined, undefined, 'ops']);   // 명령이 정한 용도
     expect(got[0].group).toContain('ACME');
     expect(harnessCommands(list, hs, '').map((c) => c.name)).toEqual(['report', 'compact']);
     const merged = mergeCommands([web('new')], got, templateCommands('AGENT.md'), cli);

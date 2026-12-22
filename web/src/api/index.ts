@@ -94,6 +94,7 @@ export const api = {
     updateScope: (id: string, body: S['ScopeUpdate']) => unwrap(http.PUT('/api/v1/harness/scopes/{scope_id}', { ...p({ scope_id: id }), body })),
     removeScope: (id: string) => unwrap(http.DELETE('/api/v1/harness/scopes/{scope_id}', p({ scope_id: id }))),
     tree: (scope = '') => unwrap(http.GET('/api/v1/harness', { params: { query: { scope } } })),
+    map: (scope = '', probe = false) => unwrap(http.GET('/api/v1/harness/map', { params: { query: { scope, probe } } })),
     file: (path: string, scope = '') => unwrap(http.GET('/api/v1/harness/file', { params: { query: { path, scope } } })),
     save: (path: string, text: string, scope = '') => unwrap(http.PUT('/api/v1/harness/file', { params: { query: { scope } }, body: { path, text } })),
     remove: (path: string, scope = '') => unwrap(http.DELETE('/api/v1/harness/file', { params: { query: { path, scope } } })),

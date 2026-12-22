@@ -128,9 +128,12 @@ function AgentChatView() {
   const send = async (msg = text, extra: ContinueOptions = {}) => {
     if (current || !msg.trim()) return;
     if (!app.modelReady) { setFlash((f) => f + 1); return; }   // 안내가 있는 곳을 흔들어 알려 준다
+    const { profile: role, ...rest } = extra;   // 명령이 정한 용도 — 워크플로를 골라 두었어도 그 용도로, 다음 요청도 이어서
+    const pick = role ?? choice;
+    if (role) setChoice(role);
     const body: Schemas['RunCreate'] = {
       task: msg.trim(), auto_approve: approve as Schemas['RunCreate']['auto_approve'], max_steps: Number(maxSteps),
-      ...(choice.startsWith('wf:') ? { workflow: choice.slice(3) } : { profile: choice }), ...extra,
+      ...(pick.startsWith('wf:') ? { workflow: pick.slice(3) } : { profile: pick }), ...rest,
       ...(app.modelChoice ? { model: app.modelChoice } : {}),   // 외부 AI 모델을 골랐으면 그 연결로
       ...(effort ? { effort: effort as Schemas['RunCreate']['effort'] } : {}),   // 작업마다 고른 추론 강도 (로컬 · 외부 모두)
       ...(!rootId && base && isAdmin ? { base_dir: base } : {}),   // 새 대화: 고른 작업 위치 아래에 작업 폴더를 만든다
@@ -205,7 +208,7 @@ function AgentChatView() {
       <div className="composer-wrap">
         <ModelBanner flash={flash} />
         <Composer text={text} setText={setText} options={options} setOption={setOption} running={!!current}
-          onSend={(m) => send(m)} onStop={stop} isNew={!rootId} extraCommands={chatCommands} />
+          onSend={(m, role) => send(m, role ? { profile: role } : {})} onStop={stop} isNew={!rootId} extraCommands={chatCommands} />
         <div className="suggestions">
           {(SUGGEST[choice] ?? []).map((s) => <button key={s} type="button" className="suggestion" onClick={() => setText(s)}>{s}</button>)}
         </div>

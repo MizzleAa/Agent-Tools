@@ -13,9 +13,9 @@ from pathlib import Path
 import pytest
 import yaml
 
-from agent import config, harness, mcp
+from agent import config, harness, image_store, mcp
 from agent.config import ApiEndpoint, Auth, McpServer
-from agent.events import ApprovalRequested, Note, ToolResult
+from agent.events import ApprovalRequested, Images, Note, ToolResult
 from agent.loop import Agent
 from agent.profiles import Profile
 from agent.tools.base import Failed, ToolError
@@ -74,6 +74,31 @@ def test_secret_env_is_passed_but_masked(settings, ctx, monkeypatch):
     assert echo.call(ctx, {"name": "PLAIN"}) == "PLAIN=그냥 값"
     out = echo.call(ctx, {"name": "MY_TOKEN"})
     assert "tok-12345-secret" not in out and "***" in out      # 서버가 되돌려 보내도 모델에게는 가린다
+
+
+def test_images_go_to_the_chat_and_only_words_to_the_model(settings, ctx):
+    settings.mcp_servers = [fake()]
+    tool = mcp.tools_for(settings, ["mcp__fake__show_items"])[0]["mcp__fake__show_items"]
+    out = tool.call(ctx, {"count": 2})
+    assert "| 사과 | 3 |" in out and "이미지 2장을 대화 화면에 붙였습니다 (사진 1.png, 사진 2.png)" in out
+    assert "iVBOR" not in out and "짐작해 쓰지 말고" in out            # base64 는 모델에게 가지 않는다
+    shown = ctx.memo["images_new"]
+    assert [(e["label"], e["ok"], e["format"], e["width"], e["api"], e["path"]) for e in shown] == [
+        ("사진 1.png", True, "png", 40, "MCP 가짜", "show_items"), ("사진 2.png", True, "png", 41, "MCP 가짜", "show_items")]
+    assert (ctx.run_dir / "images" / "1.orig.png").read_bytes()[:4] == b"\x89PNG"
+    # 같은 그림은 또 붙이지 않는다 · 이미지가 아닌 데이터는 화면에 실패로
+    again = tool.call(ctx, {"count": 3, "broken": True})
+    assert "이미지 1장을 대화 화면에 붙였습니다 (사진 3.png)" in again and "2장은 이미 대화 화면에 붙어 있어" in again
+    assert len(ctx.memo["images"]) == 4 and ctx.memo["images"][-1]["ok"] is False and "이미지가 아닌 데이터" in again
+
+
+def test_images_over_the_limit_are_said_not_shown(settings, ctx):
+    settings.mcp_servers = [fake()]
+    ctx.memo["images"] = [{"id": n + 1, "ok": True} for n in range(image_store.MAX_PER_RUN - 1)]
+    tool = mcp.tools_for(settings, ["mcp__fake__show_items"])[0]["mcp__fake__show_items"]
+    out = tool.call(ctx, {"count": 3})
+    assert "이미지 1장을 대화 화면에 붙였습니다" in out and "이미지 2장은 한 실행에서" in out
+    assert len(ctx.memo["images"]) == image_store.MAX_PER_RUN
 
 
 def test_missing_secret_is_a_problem_not_a_crash(settings):
@@ -171,6 +196,15 @@ def test_agent_uses_mcp_tools_and_asks_before_changes(settings):
     system = llm.calls[0]["messages"][0]["content"]
     assert "mcp__fake__count_items" in {t["function"]["name"] for t in llm.calls[0]["tools"]}
     assert "가짜 서버 안내" in system           # 서버가 준 안내가 시스템 지침에 들어간다
+
+
+def test_run_shows_mcp_images_as_an_event(settings):
+    settings.mcp_servers = [fake()]
+    llm = FakeLLM([reply(call("mcp__fake__show_items", count=2)), reply(content="사과 사진 2장을 붙였습니다")])
+    events = run(Agent(settings, Profile(name="t", system_prompt="테스트", tools=["mcp__fake"]), llm=llm), "사과 사진 보여 줘")
+    images = [e for e in events if isinstance(e, Images)]
+    assert len(images) == 1 and [i["label"] for i in images[0].items] == ["사진 1.png", "사진 2.png"]
+    assert "iVBOR" not in str(llm.calls[1]["messages"]) and "iVBOR" not in str([e.to_dict() for e in events])
 
 
 def test_read_only_request_hides_changing_mcp_tools(settings):

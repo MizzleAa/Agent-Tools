@@ -3,14 +3,14 @@
 // 새 대화: 보내면 에이전트의 새 작업처럼 작업 위치(기본 workspace) 아래에 '날짜_시각_요청' 폴더를 만들고 그 안에서 Claude Code 세션을 시작한다.
 // 작업 위치는 로컬 에이전트와 같은 값(BaseDirSelect). 이어 하기: 같은 세션으로 (CLI 의 --resume).
 import { type KeyboardEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { greeting } from '@/lib/format';
 import { useStored } from '@/lib/storage';
 import { useApp } from '@/state/AppState';
 import { useTitle } from '@/state/title';
 import { Icon, Spinner } from '@/ui/Icon';
 import { BaseDirSelect, useWorkBase } from '@/features/chat/BaseDirSelect';
-import { ccProblem, EFFORT_LABELS, harnessChoices, HarnessSelect, modelChoices, ModelSelect, pairChoices, roleChoices, roleGroups, useCcStatus,
+import { ccProblem, EFFORT_LABELS, harnessChoices, hasRole, HarnessSelect, modelChoices, ModelSelect, pairChoices, roleChoices, roleGroups, useCcStatus,
   useModelChoice } from '@/features/chat/Composer';
 import { cliCommands, harnessCommands, mergeCommands, type SlashCommand, templateCommands } from '@/features/chat/slash';
 import { useSlash } from '@/features/chat/SlashMenu';
@@ -41,7 +41,8 @@ export function CcChatView({ sessionId }: { sessionId: string | null }) {
   const sessionHarness = session?.harness ? app.harnesses.find((h) => h.id === session.harness) : undefined;
   const ui = useUi();
   const [mode, setMode] = useStored('cc-permission-mode', 'default', ['default', 'acceptEdits', 'plan']);
-  const [text, setText] = useState('');
+  const location = useLocation();
+  const [text, setText] = useState(() => (location.state as { draft?: string } | null)?.draft ?? '');   // 하네스 맵 · 파일 탐색기에서 채워 온 글
   const [files, setFiles] = useState<File[]>([]);
   const [sending, setSending] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
@@ -81,7 +82,7 @@ export function CcChatView({ sessionId }: { sessionId: string | null }) {
   };
 
   const model = chosen?.model ?? '';
-  const send = useCallback(async (msg = text) => {
+  const send = useCallback(async (msg = text, role = ccProfile) => {   // role: 명령이 정한 용도 (새 대화만 — 대화 중에는 시작할 때 용도 그대로)
     if (running || sending || (!msg.trim() && !files.length)) return;
     if (problem) return;
     stick.current = true;
@@ -90,7 +91,7 @@ export function CcChatView({ sessionId }: { sessionId: string | null }) {
       if (sessionId) {
         if (await sendTo(sessionId, msg, files)) { setText(''); setFiles([]); }
       } else {
-        const id = await startAuto(msg, files, model, mode, base, ccProfile, engine === 'gemini' ? '' : ccEffort, pickedHarness, engine);
+        const id = await startAuto(msg, files, model, mode, base, role, engine === 'gemini' ? '' : ccEffort, pickedHarness, engine);
         if (id) { setText(''); setFiles([]); navigate(`/cc/${id}`); }
       }
     } finally {
@@ -131,7 +132,14 @@ export function CcChatView({ sessionId }: { sessionId: string | null }) {
   const slash = useSlash(text, setText, mergeCommands(webCmds,
     harnessCommands(app.commands, app.harnesses, session ? session.harness ?? '' : pickedHarness),
     engine === 'codex' ? templateCommands('AGENTS.md') : [],   // Codex 는 명령 목록을 주지 않는다 — 기본 요청 명령으로
-    cliCommands(chat.commands ?? knownCmds, `CLI · ${label} — 보내면 CLI 가 실행`)), (t) => void send(t));
+    cliCommands(chat.commands ?? knownCmds, `CLI · ${label} — 보내면 CLI 가 실행`)), (t, role) => {
+    const now = session ? session.profile || 'general' : ccProfile;
+    const ok = !role || role === now || (!session && hasRole(role, app.profiles, app.harnesses, pickedHarness));
+    if (!ok) ui.toast(session ? `이 대화의 용도는 시작할 때 정한 '${now}' 입니다 — '${role}' 용도로 쓰려면 새 대화에서 이 명령을 부르세요`
+      : `이 명령의 용도 '${role}' 를 쓸 수 없어 고른 용도로 보냅니다`, 'error');
+    if (role && ok && !session) setCcProfile(role);
+    void send(t, role && ok ? role : undefined);
+  });
 
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (slash.onKeyDown(e)) return;
@@ -281,7 +289,7 @@ export function CcChatView({ sessionId }: { sessionId: string | null }) {
             </span>
             <button type="button" className={`send-btn${running ? ' running' : ''}`} disabled={!running && (Boolean(problem) || sending)}
               title={running ? '중단 (Esc)' : '보내기 (Enter)'} aria-label={running ? '중단' : '보내기'}
-              onClick={running ? () => sessionId && interrupt(sessionId) : () => send()}>
+              onClick={running ? () => sessionId && interrupt(sessionId) : () => { if (!slash.submit()) void send(); }}>
               {sending ? <Spinner /> : running ? <svg viewBox="0 0 20 20" width="14" height="14"><rect x="4" y="4" width="12" height="12" rx="2" fill="currentColor" /></svg>
                 : <Icon name="send" size={18} />}
             </button>

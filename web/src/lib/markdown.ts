@@ -8,11 +8,14 @@ export type Inline =
   | { t: 'em'; v: string }
   | { t: 'link'; href: string; label: string };
 
+/** 칸 맞춤 — '' 는 정하지 않음(왼쪽) */
+export type Align = '' | 'left' | 'center' | 'right';
+
 export type Block =
   | { t: 'code'; lang: string; code: string }
   | { t: 'h'; level: number; text: string }
   | { t: 'hr' }
-  | { t: 'table'; header: string[]; rows: string[][] }
+  | { t: 'table'; header: string[]; align: Align[]; rows: string[][] }
   | { t: 'quote'; blocks: Block[] }
   | { t: 'list'; ordered: boolean; start: number; items: ListItem[] }
   | { t: 'p'; lines: string[] };
@@ -32,7 +35,7 @@ export function nestItems(items: ListItem[]): { item: ListItem; subs: ListItem[]
 
 const INLINE = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\[[^\]\n]+\]\((https?:\/\/[^)\s]+)\))|(https?:\/\/[^\s<>()]*[^\s<>().,!?;:'"])|(\*[^*\s][^*\n]*\*)/g;
 const LIST = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
-const TABLE_SEP = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/;
+const TABLE_SEP = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
 const FENCE = /^\s*```\s*([\w+#.-]*)/;
 const HR = /^\s*(---|\*\*\*|___)\s*$/;
 
@@ -55,7 +58,47 @@ export function parseInline(text: string): Inline[] {
 }
 
 const blockStart = (l: string) => FENCE.test(l) || /^#{1,4}\s/.test(l) || LIST.test(l) || /^\s*>/.test(l) || HR.test(l);
-const cells = (l: string) => l.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
+
+/** 표 한 줄 → 칸들. '\|' 와 `코드` 안의 '|' 는 칸을 나누지 않는다. */
+function cells(line: string): string[] {
+  const l = line.trim();
+  const out: string[] = [];
+  let buf = '';
+  for (let i = l.startsWith('|') ? 1 : 0; i < l.length; i++) {
+    if (l[i] === '\\' && l[i + 1] === '|') { buf += '|'; i++; continue; }
+    if (l[i] === '|') { out.push(buf.trim()); buf = ''; continue; }
+    const end = l[i] === '`' ? l.indexOf('`', i + 1) : -1;
+    if (end > 0) { buf += l.slice(i, end + 1).replace(/\\\|/g, '|'); i = end; continue; }
+    buf += l[i];
+  }
+  if (buf.trim() || !l.endsWith('|')) out.push(buf.trim());
+  return out;
+}
+
+/** 여기서 표가 시작하는지: 머리 줄 + '|---|---|' 줄 (바로 위에 글이 붙어 있어도 표다) */
+const tableStart = (lines: string[], i: number) =>
+  lines[i].includes('|') && lines[i].trim() !== '|' && i + 1 < lines.length && lines[i + 1].includes('|') && TABLE_SEP.test(lines[i + 1]);
+
+/** 표가 들어 있는 글인지 (도구 결과를 표로 그릴지 정할 때) */
+export const hasTable = (src: string) => {
+  const lines = src.split(/\r\n?|\n/);
+  return lines.some((_, i) => tableStart(lines, i));
+};
+
+// 숫자 칸: 1,234 · 98.5% · +3 · 117장 · 0.4초 · 12 (34%)
+const NUMBER = /^[-+±~]?\s?\d[\d,]*(?:\.\d+)?\s?(?:%p?|장|개|건|명|회|번|배|원|초|분|시간|일|ms|s|px|[KMG]?B)?(?:\s?\([-+]?[\d.,]+%?p?\))?$/i;
+const BLANK = /^(?:[-–—]|n\/a)?$/i;
+
+/** 열마다 맞춤: 구분 줄의 ':' 가 먼저, 없으면 숫자만 있는 열은 오른쪽 */
+function alignOf(sep: string[], rows: string[][], cols: number): Align[] {
+  return Array.from({ length: cols }, (_, j) => {
+    const s = sep[j] ?? '';
+    if (s.endsWith(':')) return s.startsWith(':') ? 'center' : 'right';
+    if (s.startsWith(':')) return 'left';
+    const values = rows.map((r) => r[j].replace(/[*`]/g, '').trim()).filter((v) => !BLANK.test(v));
+    return values.length > 0 && values.every((v) => NUMBER.test(v)) ? 'right' : '';
+  });
+}
 
 export function parseMarkdown(src: string): Block[] {
   const lines = (src || '').replace(/\r\n?/g, '\n').split('\n');
@@ -76,12 +119,17 @@ export function parseMarkdown(src: string): Block[] {
     const head = line.match(/^(#{1,4})\s+(.*)$/);
     if (head) { out.push({ t: 'h', level: head[1].length, text: head[2] }); i++; continue; }
     if (HR.test(line)) { out.push({ t: 'hr' }); i++; continue; }
-    if (line.includes('|') && i + 1 < lines.length && TABLE_SEP.test(lines[i + 1])) {
+    if (tableStart(lines, i)) {
       const header = cells(line);
+      const sep = cells(lines[i + 1]);
+      const cols = header.length;
       i += 2;
       const rows: string[][] = [];
-      while (i < lines.length && lines[i].includes('|') && lines[i].trim()) rows.push(cells(lines[i++]));
-      out.push({ t: 'table', header, rows });
+      while (i < lines.length && lines[i].includes('|')) {   // 칸 수가 다르면 머리 줄에 맞춘다 (남는 칸은 마지막 칸에 — 글이 사라지지 않게)
+        const r = cells(lines[i++]);
+        rows.push(r.length > cols ? [...r.slice(0, cols - 1), r.slice(cols - 1).join(' | ')] : [...r, ...Array<string>(cols - r.length).fill('')]);
+      }
+      out.push({ t: 'table', header, align: alignOf(sep, rows, cols), rows });
       continue;
     }
     if (/^\s*>/.test(line)) {
@@ -97,6 +145,7 @@ export function parseMarkdown(src: string): Block[] {
       while (i < lines.length) {
         const m = lines[i].match(LIST);
         if (m) { items.push({ sub: m[1].length >= 2, lines: [m[3]], ordered: /\d/.test(m[2]), num: parseInt(m[2], 10) || 1 }); i++; continue; }
+        if (tableStart(lines, i)) break;   // 항목 아래 (들여) 쓴 표
         if (lines[i].trim() && /^\s{2,}/.test(lines[i]) && items.length) {   // 들여쓴 이어지는 줄
           items[items.length - 1].lines.push(lines[i].trim());
           i++;
@@ -109,7 +158,7 @@ export function parseMarkdown(src: string): Block[] {
     }
     const buf = [line];
     i++;
-    while (i < lines.length && lines[i].trim() && !blockStart(lines[i])) buf.push(lines[i++]);
+    while (i < lines.length && lines[i].trim() && !blockStart(lines[i]) && !tableStart(lines, i)) buf.push(lines[i++]);
     out.push({ t: 'p', lines: buf });
   }
   return out;

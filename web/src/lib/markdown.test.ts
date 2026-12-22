@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { nestItems, parseInline, parseMarkdown } from './markdown';
+import { hasTable, nestItems, parseInline, parseMarkdown } from './markdown';
 
 describe('parseMarkdown', () => {
   it('제목·목록·표·코드·인용·문단을 나눈다', () => {
@@ -14,6 +14,47 @@ describe('parseMarkdown', () => {
   it('HTML 은 해석하지 않고 글자 그대로 둔다', () => {
     const [p] = parseMarkdown('<img src=x onerror=alert(1)>');
     expect(p).toEqual({ t: 'p', lines: ['<img src=x onerror=alert(1)>'] });
+  });
+});
+
+describe('표', () => {
+  const table = (md: string) => {
+    const t = parseMarkdown(md).find((b) => b.t === 'table');
+    if (t?.t !== 'table') throw new Error('표가 없음');
+    return t;
+  };
+
+  it('글 바로 아래(빈 줄 없이) 쓴 표도 표다 — 표 다음 글은 문단', () => {
+    const md = '일별 이미지입니다:\n| 날짜 | 전체 |\n|---|---|\n| 2026-12-17 | 10 |\n※ 보이는 것만 셌습니다';
+    expect(parseMarkdown(md).map((b) => b.t)).toEqual(['p', 'table', 'p']);
+    expect(table(md).rows).toEqual([['2026-12-17', '10']]);
+  });
+
+  it('숫자만 있는 열은 오른쪽, 날짜 · 이름은 그대로 (빈 칸 · - 는 세지 않는다)', () => {
+    const md = '| 날짜 | 수 | 불량률 | 라벨 | 빈 열 |\n|---|---|---|---|---|\n| 2026-12-17 | 1,234장 | 34.2% | Dent 2 | - |\n| 2026-12-18 | - | **0.5%** | 7 (12%) | |';
+    expect(table(md).align).toEqual(['', 'right', 'right', '', '']);
+  });
+
+  it("구분 줄의 ':' 이 있으면 그대로 따른다", () => {
+    expect(table('| a | b | c | d |\n|:--|:-:|--:|---|\n| 1 | 2 | x | y |').align).toEqual(['left', 'center', 'right', '']);
+  });
+
+  it("칸 안의 '\\|' 와 `a|b` 는 칸을 나누지 않고, 칸 수가 달라도 글이 사라지지 않는다", () => {
+    const t = table('| 이름 | 값 |\n|---|---|\n| a \\| b | `x|y` |\n| 하나 |\n| 하나 | 둘 | 셋 |');
+    expect(t.rows).toEqual([['a | b', '`x|y`'], ['하나', ''], ['하나', '둘 | 셋']]);
+  });
+
+  it('목록 항목 아래 들여 쓴 표도 표로, 목록은 번호를 이어 간다', () => {
+    const blocks = parseMarkdown('1. 첫째\n   | a | b |\n   |---|---|\n   | 1 | 2 |\n2. 둘째');
+    expect(blocks.map((b) => b.t)).toEqual(['list', 'table', 'list']);
+    expect(blocks[2].t === 'list' && blocks[2].start).toBe(2);
+  });
+
+  it("'|' 가 있어도 구분 줄이 없으면 표가 아니다", () => {
+    expect(hasTable('ls | grep a\ncat b | wc -l')).toBe(false);
+    expect(hasTable('a | b\n---\nc')).toBe(false);
+    expect(hasTable('결과\r\n| a | b |\r\n|---|---|\r\n| 1 | 2 |')).toBe(true);
+    expect(parseMarkdown('|\n|---|\n|').length).toBeGreaterThan(0);   // 이상한 글에도 멈추지 않는다
   });
 });
 

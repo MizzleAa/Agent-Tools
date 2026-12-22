@@ -25,6 +25,7 @@ export interface SlashCommand {
   run?: (arg: string) => void;     // 웹: 고른 값(또는 친 인자)으로 실행
   needsArg?: boolean;              // 웹: 인자를 쳐야 실행 (예: /rename 새 이름)
   body?: string;                   // 요청: 보낼 글 ($ARGUMENTS = 뒤에 친 글)
+  role?: string;                   // 요청: 이 용도로 실행 (하네스 명령 머리말 role). 없으면 고른 용도
 }
 
 export const GROUP_LABEL: Record<SlashCommand['kind'], string> = { web: '이 화면', prompt: '요청 — 보내면 모델이 실행', cli: 'CLI — 보내면 CLI 가 실행' };
@@ -124,7 +125,7 @@ export function cliCommands(list: { name: string; description?: string; descript
 
 /** 하네스 명령 (GET /commands) 중 이 입력창에 붙는 하네스 것만: 공통 + 늘 붙는 회사 하네스 + 고른 하네스.
  *  같은 이름이면 고른 하네스 → 회사 하네스 → 공통 순서로 (하네스 용도 찾는 순서와 같다) */
-export function harnessCommands(list: { name: string; description: string; hint?: string; body: string; scope: string }[],
+export function harnessCommands(list: { name: string; description: string; hint?: string; body: string; scope: string; role?: string }[],
   harnesses: { id: string; title: string; auto: boolean }[], chosen: string): SlashCommand[] {
   const order = ['', ...harnesses.filter((h) => h.auto && h.id !== chosen).map((h) => h.id), ...(chosen ? [chosen] : [])];
   const title = (scope: string) => (scope ? harnesses.find((h) => h.id === scope)?.title ?? scope : '공통');
@@ -132,7 +133,7 @@ export function harnessCommands(list: { name: string; description: string; hint?
   for (const scope of order) {
     for (const c of list.filter((x) => x.scope === scope)) {
       byName.set(low(c.name), { name: c.name, desc: c.description, kind: 'prompt', group: `하네스 명령 · ${title(scope)} — 보내면 모델이 실행`,
-        hint: c.hint || undefined, body: c.body, title: c.body.slice(0, 400) });
+        hint: c.hint || undefined, body: c.body, role: c.role || undefined, title: c.body.slice(0, 400) });
     }
   }
   return [...byName.values()];

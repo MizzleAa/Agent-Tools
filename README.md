@@ -372,7 +372,7 @@ apis:
 harness/
   AGENT.md                    공통 지침 — 모든 실행의 시스템 지침에 붙는다
   agents/<역할>.md             역할 = 입력창의 용도 (머리말: name · description · tools / 본문 = 역할 지침)
-  commands/<이름>.md           입력창 '/이름' 명령 (머리말: description · argument-hint / 본문 = 보낼 요청, $ARGUMENTS = 뒤에 친 글)
+  commands/<이름>.md           입력창 '/이름' 명령 (머리말: description · argument-hint · role(실행할 용도) / 본문 = 보낼 요청, $ARGUMENTS = 뒤에 친 글)
   <폴더>/…/*.md                자료 — 사용설명서 · 에러 대처 · 점검 절차 같은 QA 자료 (머리말: title · description · tags)
   <폴더>/AGENT.md              (선택) 그 폴더 자료에 대한 지침 + 대상 회사 (companies: [A사]) — 비우면 모든 회사, 아래 폴더도 따른다
 ```
@@ -392,9 +392,12 @@ harness/
   모델 · 추론 · **하네스** · 용도 · 위치 · 승인 — 하네스를 고르면 그 하네스의 용도가 용도 목록에 더해진다 (이름이 같으면 고른 하네스 것).
   다른 하네스 자료의 경로는 `@<이름>/폴더/파일.md`. 워크플로 노드도 **하네스 + 용도**를 고른다 (비우면 입력창에서 고른 하네스).
   로컬 · API · CLI 모두 같은 하네스가 붙는다.
+- **하네스 맵** (설정 › 하네스 › `맵`, `GET /api/v1/harness/map?scope=`): 고른 하네스를 **하네스 → 명령 · 워크플로 · 자료 → 용도 → 도구 → MCP 서버**
+  순서의 노드와 선으로 그린다. 노드를 누르면 이어진 길만 밝아지고, 설명 · 파일 고치기 · 대화에서 쓰기가 나온다. 없는 용도를 가리키는 명령, 서버에 없는
+  도구처럼 끊긴 곳은 경고로 보인다 (`agent/harness_map.py`, 화면 `HarnessMap.tsx` · `mapGraph.ts`).
 - **입력창 '/' 명령** (`web/src/features/chat/slash.ts` · `SlashMenu.tsx`): 입력창 맨 앞에 `/` 를 치면 목록이 뜬다 (↑↓ · Enter 실행 · Tab 이름 채우기 · Esc).
   ① 화면 명령 — `/new` `/model` `/effort` `/harness` `/role` `/workflow` `/approve` `/steps` (선택 칸을 바꿈), 로컬·API 대화는 `/usage` `/context` `/retry` `/stop`,
-  CLI 대화는 `/mode` `/rename` `/instructions` `/attach` ② 하네스 명령 — 붙는 하네스(공통 + 회사 + 고른 것)의 `commands/*.md` 를 펼쳐 요청으로 보냄 (어느 모델이든)
+  CLI 대화는 `/mode` `/rename` `/instructions` `/attach` ② 하네스 명령 — 붙는 하네스(공통 + 회사 + 고른 것)의 `commands/*.md` 를 펼쳐 요청으로 보냄 (어느 모델이든 · 머리말 `role` 이 있으면 그 용도로 실행)
   ③ 기본 요청 `/init` (폴더 지침 파일 만들기) · `/review` (검토) — 로컬·API · Codex ④ CLI 명령 — Claude Code(SDK `get_server_info`) · Gemini(ACP
   `available_commands_update`)가 알려 준 것, 그대로 CLI 로 보냄 (`GET /api/v1/claude-code/commands` — 엔진별 마지막 목록을 남겨 새 대화에도). 이름이 겹치면 ①→②→③→④.
 
@@ -422,12 +425,16 @@ MCP 서버 (안쪽: 사내 시스템 → 도구)  ── 도구 목록 · 호출
 - **연결**: 서버마다 프로세스(또는 HTTP 세션) 하나를 백그라운드에서 유지하고 여러 실행이 같이 쓴다. 15분 안 쓰면 닫고, 죽은 서버는 다음
   호출에서 다시 띄운다 (읽기 도구는 한 번 더 보내고, 바꾸는 도구는 다시 보내지 않는다). 도구 시간 제한은 서버마다 (기본 600초),
   서버의 stderr 는 `data/logs/mcp-<서버>.log`.
+- **결과의 표와 이미지**: 도구가 준 마크다운 표는 도구 카드에서도 표로 그린다. 이미지 블록은 실행 폴더에 저장해 답변 아래 그림으로 붙인다 (누르면 크게,
+  ← → 로 넘기기 · 이름은 블록의 `_meta.title` · 한 실행에 48장까지 · 같은 그림은 한 번만). 모델에는 "이미지 n장을 붙였다"는 글만 가고 이미지
+  바이트는 모델 입력 · 실행 기록에 넣지 않는다 (CLI 대화는 다르다 — 도구 결과를 그 CLI 가 직접 받으므로 이미지도 그 공급사로 갈 수 있다).
 - **CLI 에도 같은 서버**: 용도 · 하네스가 부른 MCP 서버를 Claude Code (`mcp_servers`, 읽기 도구는 묻지 않음) · Codex (`config` 의
   `mcp_servers.*`) · Gemini/Antigravity (ACP `session/new` 의 `mcpServers`) 에도 넘긴다.
 - **예 — 사내 데이터 관리 시스템**: MCP 서버(회사 시스템이라 공개 저장소 밖에 따로 둔다)가 `count_images` (기간 · 상태별 개수) ·
   `create_dataset` · `add_images_to_dataset` … 를 내주고, 프로젝트 하네스(`harnesses/<프로젝트>/`)가 절차를 정한다 — 개수 먼저 →
   0장이면 만들지 않음 → 이름 규칙 → 만들기 · 붙이기(승인) → 최종 수 확인 → 보고. 사용자는 대화 화면에서 하네스 · 용도를 고르고
   "12월 17~18일에 들어온 데이터로 데이터셋 만들어줘" 라고만 하면 된다 (`/데이터셋 12월 17~18일` 같은 하네스 명령으로도).
+  용도를 나누면(만들기 · 통계 · 둘러보기 · 정리) 소형 모델도 도구를 잘 고른다. "라벨링한 이미지 보여줘" 는 서버가 라벨을 그린 이미지를 돌려주면 된다.
 - 시험: `tests/test_mcp.py` · `tests/test_mcp_api.py` (가짜 MCP 서버 `tests/fake_mcp_server.py` — stdio · HTTP),
   CLI 쪽은 `tests/test_cli_engines.py`.
 

@@ -315,3 +315,45 @@ def test_antigravity_login_uses_agy_login(cc, fake, blocked_home, monkeypatch, t
     assert seen_url and seen_url.startswith("https://accounts.google.com/")   # 창이 안 떴을 때 누를 주소
     assert info["logged_in"] and info["account"] == "tester@example.com" and info["cli"] == "antigravity"
     assert fake("argv")[-1][0] == "login"
+
+
+class Screen:
+    """드라이버가 화면에 보낸 메시지를 모은다."""
+
+    def __init__(self):
+        self.blocks: list[dict] = []
+
+    def message(self, norm, replaces_partial=None):
+        self.blocks += norm["blocks"]
+
+    def __getattr__(self, name):
+        return lambda *a, **k: None
+
+
+PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNoAAAAggCBd81ytgAAAABJRU5ErkJggg=="
+
+
+def test_codex_mcp_result_shows_text_and_images(tmp_path):
+    screen = Screen()
+    d = engines.CodexDriver(screen, engines.EngineCli("codex", True, ["x"], "x", "시험", "0"), tmp_path)
+    item = {"type": "mcpToolCall", "id": "m1", "server": "dl", "tool": "show_items", "arguments": {"count": 1}, "status": "inProgress"}
+    d._on_note("item/started", {"item": item})
+    d._on_note("item/completed", {"item": {**item, "status": "completed", "result": {"content": [
+        {"type": "text", "text": "표"}, {"type": "image", "data": PNG, "mimeType": "image/png"}], "structuredContent": None}}})
+    use, res = screen.blocks
+    assert use["name"] == "mcp__dl__show_items" and use["input"] == {"count": 1}      # 다른 엔진과 같은 이름
+    assert res["content"] == "표" and not res["is_error"]                             # 그림을 글자(base64)로 풀어 쓰지 않는다
+    assert res["images"] == [{"type": "image", "media_type": "image/png", "data": PNG}]
+    d._on_note("item/completed", {"item": {**item, "id": "m2", "status": "failed", "error": {"message": "서버가 거절"}}})
+    assert screen.blocks[-1]["is_error"] and screen.blocks[-1]["content"] == "서버가 거절" and "images" not in screen.blocks[-1]
+
+
+def test_acp_tool_result_shows_images(tmp_path):
+    screen = Screen()
+    d = engines.GeminiDriver(screen, engines.EngineCli("gemini", True, ["x"], "x", "시험", "0"), tmp_path)
+    d._on_note("session/update", {"update": {
+        "sessionUpdate": "tool_call", "toolCallId": "t1", "title": "show_items", "kind": "other", "status": "completed",
+        "content": [{"type": "content", "content": {"type": "text", "text": "표"}},
+                    {"type": "content", "content": {"type": "image", "data": PNG, "mimeType": "image/png"}}]}})
+    res = screen.blocks[-1]
+    assert res["type"] == "tool_result" and res["content"] == "표" and res["images"][0]["data"] == PNG

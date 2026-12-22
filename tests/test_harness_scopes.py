@@ -133,11 +133,12 @@ def test_harness_commands_for_slash_menu(scopes):
     harness.write("commands/report.md", "# 일일 보고\n오늘 한 일을 정리해 줘.\n", "acme")
     harness.write("commands/bad name.md", "x\n", "proj-x")                     # 빈칸이 든 이름은 '/' 로 부를 수 없다
     harness.write("commands/AGENT.md", "---\ncompanies: [A사]\n---\n", "proj-x")
-    harness.write("commands/deploy.md", "배포 절차대로 해 줘.\n", "proj-x")
+    harness.write("commands/deploy.md", "---\nrole: tester\n---\n배포 절차대로 해 줘.\n", "proj-x")
     got = {(c["scope"], c["name"]): c for c in harness.commands(None, ["", "acme", "proj-x"])}
     assert set(got) == {("", "review"), ("acme", "report"), ("proj-x", "deploy")}
     assert got[("", "review")]["hint"] == "<파일>" and got[("", "review")]["body"] == "$ARGUMENTS 를 검토해 줘."
     assert got[("acme", "report")]["description"] == "일일 보고"                 # 머리말이 없으면 제목
+    assert got[("proj-x", "deploy")]["role"] == "tester" and got[("", "review")]["role"] == ""   # 명령이 정한 용도
     assert {c["name"] for c in harness.commands("B사", ["", "proj-x"])} == {"review"}   # 대상 회사가 아닌 폴더는 뺀다
     assert not harness.search(None, "검토", scopes=[""])                          # 자료 검색에 섞이지 않는다
     c = TestClient(srv.app, base_url="http://127.0.0.1")

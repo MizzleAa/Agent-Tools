@@ -35,6 +35,7 @@ class HarnessCommand(ApiModel):
     hint: str = Field("", description="인자 힌트 (머리말 argument-hint)")
     body: str = Field(description="보낼 요청 — '/이름' 뒤에 친 글이 $ARGUMENTS 자리에 들어간다 (없으면 끝에 붙는다)")
     scope: str = Field(description="어느 하네스 ('' = 공통)")
+    role: str = Field("", description="이 명령을 실행할 용도 (머리말 role). '' = 입력창에서 고른 용도")
 
 
 class WorkflowNodeSummary(ApiModel):

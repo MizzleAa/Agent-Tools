@@ -27,6 +27,11 @@ export interface ComposerOptions {
 
 type HarnessChoice = ReturnType<typeof useApp>['harnesses'][number];
 
+/** 명령(하네스 commands/*.md)이 정한 용도를 이 입력창에서 쓸 수 있는지 — 아니면 고른 용도 그대로 보낸다 */
+export function hasRole(role: string, profiles: { name: string; description: string }[], harnesses: HarnessChoice[], chosen: string): boolean {
+  return profiles.some((p) => p.name === role) || roleGroups(profiles, harnesses, chosen).extra.some((h) => h.roles.some((r) => r.name === role));
+}
+
 /** 용도 목록: 공통 용도 + 늘 붙는 회사 하네스의 용도 + 고른 하네스의 용도 (같은 이름이면 하네스 것이 쓰인다) */
 export function roleGroups(profiles: { name: string; description: string }[], harnesses: HarnessChoice[], chosen: string) {
   const extra = harnesses.filter((h) => h.auto || h.id === chosen).filter((h) => h.roles.length);
@@ -174,7 +179,7 @@ export function ModelSelect(props: { running: boolean; value?: string; onCcModel
 export function Composer({ text, setText, options, setOption, running, onSend, onStop, isNew, extraCommands = [] }: {
   text: string; setText: (v: string) => void;
   options: ComposerOptions; setOption: (key: keyof ComposerOptions, v: string) => void;
-  running: boolean; onSend: (text?: string) => void; onStop: () => void; isNew: boolean;   // isNew: 새 대화 (작업 위치를 고를 수 있음)
+  running: boolean; onSend: (text?: string, role?: string) => void; onStop: () => void; isNew: boolean;   // isNew: 새 대화 (작업 위치를 고를 수 있음)
   extraCommands?: SlashCommand[];   // 대화 화면이 더하는 '/' 명령 (사용량 · 컨텍스트 · 다시 · 중지)
 }) {
   const { profiles, harnesses, workflows, modelReady, external: chosen, commands: harnessCmds, modelChoice, reloadSchedules } = useApp();
@@ -189,6 +194,8 @@ export function Composer({ text, setText, options, setOption, running, onSend, o
     { name: 'effort', aliases: ['추론'], desc: '추론 강도', kind: 'web', choices: () => pairChoices(levels, options.effort), run: (v) => setOption('effort', v) },
     ...(harnesses.some((h) => !h.auto) ? [{ name: 'harness', aliases: ['하네스'], desc: '하네스 고르기 (공통에 더해 붙일 회사·프로젝트)', kind: 'web' as const,
       choices: () => harnessChoices(harnesses, options.harness), run: (v: string) => setOption('harness', v) }] : []),
+    ...(isAdmin ? [{ name: 'map', aliases: ['맵', '하네스맵'], desc: '하네스 맵 보기 (명령 → 용도 → 도구 → MCP 서버)', kind: 'web' as const,
+      run: () => navigate(`/settings/harness${options.harness ? `/${options.harness}` : ''}?view=map`) }] : []),
     { name: 'role', aliases: ['용도', 'profile'], desc: '용도 바꾸기 (설정 · 프롬프트)', kind: 'web',
       choices: () => roleChoices(profiles, harnesses, options.harness, options.choice), run: (v) => setOption('choice', v) },
     ...(workflows.length ? [{ name: 'workflow', aliases: ['워크플로'], desc: '워크플로로 실행 (노드를 차례로)', kind: 'web' as const,
@@ -232,8 +239,13 @@ export function Composer({ text, setText, options, setOption, running, onSend, o
       void reloadSchedules();
     } catch (e) { ui.error(e); }
   };
+  const { extra, shared } = roleGroups(profiles, harnesses, options.harness);
   const slash = useSlash(text, setText, mergeCommands([...commands, ...extraCommands],
-    harnessCommands(harnessCmds, harnesses, options.harness), templateCommands('AGENT.md')), (t) => onSend(t));
+    harnessCommands(harnessCmds, harnesses, options.harness), templateCommands('AGENT.md')), (t, role) => {
+    const ok = !role || hasRole(role, profiles, harnesses, options.harness);   // 명령이 정한 용도로
+    if (!ok) ui.toast(`이 명령의 용도 '${role}' 를 쓸 수 없어 고른 용도로 보냅니다`, 'error');
+    onSend(t, ok ? role : undefined);
+  });
   const ta = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => {
     const el = ta.current;
@@ -242,7 +254,6 @@ export function Composer({ text, setText, options, setOption, running, onSend, o
     el.style.height = `${Math.min(el.scrollHeight, 240)}px`;
   }, [text]);
 
-  const { extra, shared } = roleGroups(profiles, harnesses, options.harness);
   const profile = extra.flatMap((h) => h.roles).find((p) => p.name === options.choice) ?? profiles.find((p) => p.name === options.choice);
   const wf = workflows.find((w) => `wf:${w.name}` === options.choice);
   const choiceTitle = profile ? `${profile.description}\n도구: ${profile.tools.join(', ')}`
@@ -299,7 +310,7 @@ export function Composer({ text, setText, options, setOption, running, onSend, o
           <span className="spacer" />
           <button type="button" className={`send-btn${running ? ' running' : ''}`} disabled={!running && !modelReady}
             title={running ? '중지' : modelReady ? '보내기 (Enter)' : '모델이 준비되면 보낼 수 있습니다'} aria-label={running ? '중지' : '보내기'}
-            onClick={running ? onStop : () => onSend()}>
+            onClick={running ? onStop : () => { if (slash.submit()) ta.current?.focus(); else onSend(); }}>
             {running ? <svg viewBox="0 0 20 20" width="14" height="14"><rect x="4" y="4" width="12" height="12" rx="2" fill="currentColor" /></svg>
               : <Icon name="send" size={18} />}
           </button>
