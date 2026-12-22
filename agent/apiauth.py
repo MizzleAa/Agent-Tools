@@ -21,7 +21,7 @@ from typing import Any
 
 import httpx
 
-from agent import accounts
+from agent import accounts, tls
 from agent.config import ApiEndpoint, Auth, get_secret
 from agent.tools.base import ToolError
 
@@ -109,7 +109,7 @@ def login(api: ApiEndpoint, check_url: Any = None) -> tuple[str, float]:
     form = {"grant_type": "password", "username": secret(api, a.username_secret) or "",
             "password": secret(api, a.password_secret) or ""}
     try:
-        with httpx.Client(timeout=20, follow_redirects=False, verify=api.verify_tls) as c:
+        with httpx.Client(timeout=20, follow_redirects=False, verify=tls.verify(api.verify_tls)) as c:
             r = c.post(a.login_url, data=form, headers={"Accept": "application/json"})
     except httpx.HTTPError as e:
         raise ToolError(f"'{api.name}' 로그인 주소({a.login_url})에 접속하지 못했습니다 ({type(e).__name__}). "

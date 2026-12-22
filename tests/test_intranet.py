@@ -2,10 +2,12 @@
 
 import http.server
 import json
+import ssl
 import threading
 
 import pytest
 
+from agent import tls
 from agent.config import ApiEndpoint, Auth, IntranetSource
 from agent.crawler import crawl
 from agent.events import ApprovalRequested, ToolResult
@@ -13,7 +15,7 @@ from agent.index import DocIndex, chunk_text
 from agent.loop import Agent
 from agent.tools import REGISTRY, ToolError
 from agent.tools import web
-from agent.tools.api import api_get, api_send, build_url
+from agent.tools.api import api_get, api_send, build_url, exchange
 from agent.tools.intranet import search_intranet
 from agent.tools.web import check_url
 from tests.conftest import FakeLLM, call, reply
@@ -133,6 +135,19 @@ def test_crawl_removes_deleted_pages_on_full_run(intranet_settings, site):
     del site.pages["/wiki/b"]
     st = crawl(intranet_settings, src)
     assert st.removed == 1 and st.changed == 0
+
+
+def test_certificates_are_read_once(intranet_settings, monkeypatch):
+    """접속마다 인증서 목록을 새로 읽으면 PC 에 따라 0.3초씩 걸린다 → 여러 쪽을 모으고 API 를 거듭 불러도 한 번만 읽는다."""
+    read, real = [], ssl.create_default_context
+    monkeypatch.setattr(ssl, "create_default_context", lambda *a, **k: (read.append(1), real(*a, **k))[1])
+    tls._context.cache_clear()
+    api = intranet_settings.apis[0]
+    assert crawl(intranet_settings, intranet_settings.intranet.sources[0]).pages == 3
+    for _ in range(2):
+        exchange(intranet_settings, api, "GET", f"{api.base_url}/lots/1")
+    assert len(read) == 1
+    assert tls.verify(False) is False                            # 확인을 끈 곳(자체 서명)은 그대로 끈다
 
 
 def test_search_intranet_tool_after_crawl(intranet_settings, ctx):

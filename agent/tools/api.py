@@ -18,7 +18,7 @@ import httpx
 import json_repair
 from pydantic import Field
 
-from agent import apiauth, grounding, image_store, imaging
+from agent import apiauth, grounding, image_store, imaging, tls
 from agent.config import ApiEndpoint, Settings
 from agent.tools.base import Failed, ToolContext, ToolError, decode_bytes, tool
 from agent.tools.web import USER_AGENT, check_url
@@ -63,7 +63,7 @@ def exchange(settings: Settings, api: ApiEndpoint, method: str, url: str, reques
     def send() -> httpx.Response:
         try:
             with httpx.Client(timeout=timeout or settings.web.fetch_timeout, follow_redirects=False,
-                              verify=api.verify_tls) as c:
+                              verify=tls.verify(api.verify_tls)) as c:
                 return c.request(method, url, headers=headers, **(request or {}))
         except httpx.HTTPError as e:
             raise ToolError(f"API 호출 실패 ({type(e).__name__}: {e})")

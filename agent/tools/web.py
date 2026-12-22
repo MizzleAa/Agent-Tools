@@ -21,6 +21,7 @@ import httpx
 import trafilatura
 from pydantic import Field
 
+from agent import tls
 from agent.config import Auth, Settings, get_secret
 from agent.tools.base import ToolContext, ToolError, decode_bytes, tool
 
@@ -171,7 +172,7 @@ def _download(settings: Settings, url: str, headers: dict[str, str] | None = Non
     limit = settings.web.max_fetch_bytes
     origin = urlsplit(url).netloc
     try:
-        with httpx.Client(timeout=settings.web.fetch_timeout, follow_redirects=False, verify=verify,
+        with httpx.Client(timeout=settings.web.fetch_timeout, follow_redirects=False, verify=tls.verify(verify),
                           headers={"User-Agent": USER_AGENT, "Accept-Language": "ko,en;q=0.8"}) as client:
             for _ in range(6):
                 check_url(settings, url)
