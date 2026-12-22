@@ -104,6 +104,15 @@ def gemini_prompt(rid, p: dict) -> None:
     def upd(u: dict) -> None:
         note("session/update", {"sessionId": sid, "update": u})
 
+    if steps := os.environ.get("FAKE_MCP_STEPS"):   # 요청을 받을 때마다 MCP 도구를 하나씩 쓰고 끝낸다 ('-' = 도구 없이 말만)
+        left = steps.split(",")
+        tool = left[min(OUT_ID[0], len(left) - 1)]
+        OUT_ID[0] += 1
+        if tool != "-":
+            upd({"sessionUpdate": "tool_call", "toolCallId": f"m{OUT_ID[0]}", "name": "call_mcp_tool", "kind": "execute", "status": "completed", "title": f"MCP Tool {tool}",
+                 "rawInput": {"ServerName": "fake", "ToolName": tool, "Arguments": {}}, "content": [{"type": "content", "content": {"type": "text", "text": "결과"}}]})
+        upd({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": f"{tool} 까지 했습니다"}})
+        return send({"id": rid, "result": {"stopReason": "end_turn", "usage": {"inputTokens": 10, "outputTokens": 5}}})
     upd({"sessionUpdate": "agent_thought_chunk", "content": {"type": "text", "text": "**계획**"}})
     upd({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "파일을 "}})
     upd({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "만듭니다"}})

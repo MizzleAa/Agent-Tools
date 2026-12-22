@@ -18,7 +18,7 @@ AGENTS_DIR = CONFIG_DIR / "agents"
 MAX_TOOLS = 10  # 소형 모델은 도구가 많을수록 엉뚱한 도구를 고른다 (Qwen3.5 급이면 10개까지 무난)
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
 FIELD_ORDER = ("name", "description", "system_prompt", "blocks", "tools", "max_steps", "think", "temperature",
-               "top_p", "auto_approve_writes", "standards", "variables")
+               "top_p", "auto_approve_writes", "standards", "finish_with", "variables")
 
 
 class Profile(BaseModel):
@@ -34,6 +34,7 @@ class Profile(BaseModel):
     top_p: float | None = Field(default=None, gt=0, le=1)
     auto_approve_writes: bool = False  # True 면 쓰기 권한 폴더에 대한 쓰기를 묻지 않음
     standards: bool = False            # True 면 개발 규격을 따르게 한다: 언어별 규격 붙이기 + 끝날 때 점검
+    finish_with: list[str] | None = None   # 끝내기 전에 쓸 도구 — 하나도 쓰지 않고 끝내려 하면 이어서 하라고 되돌려 보낸다 (여러 단계를 끝까지 하는 용도)
     variables: dict[str, str] = Field(default_factory=dict)   # 이 프로필에서만 쓰는 {{변수}} (전역 변수보다 우선)
 
     @field_validator("tools")
@@ -44,6 +45,11 @@ class Profile(BaseModel):
         if len(set(v)) != len(v):
             raise ValueError("같은 도구가 두 번 들어 있습니다")
         return v
+
+    @field_validator("finish_with", mode="before")
+    @classmethod
+    def _one_or_more(cls, v: object) -> object:
+        return [v] if isinstance(v, str) else v or None
 
     def default_blocks(self) -> list[str]:
         """blocks 를 적지 않은 (예전) 프로필의 구성. 자동 블록은 해당 없으면 비어서 빠진다."""

@@ -49,7 +49,8 @@ export function buildItems(messages: NormMessage[], partial: PartialBlock[], not
         if (parent) list.push({ kind: 'meta', key: base, text: metaText(m) });
         else list.push({ kind: 'prompt', key: base, msg: m });
       } else if (m.kind === 'notice') {
-        list.push({ kind: 'notice', key: base, level: 'info', text: '사용자가 응답을 중단했습니다.' });
+        const t = metaText(m);   // 서버가 적은 알림이면 그 글 그대로 (중단 표시는 CLI 가 쓰는 영어 글이라 바꿔 보인다)
+        list.push({ kind: 'notice', key: base, level: 'info', text: !t || t.startsWith('[Request interrupted') ? '사용자가 응답을 중단했습니다.' : t });
       } else if (m.kind === 'meta') {
         const t = metaText(m);
         if (t) list.push({ kind: 'meta', key: base, text: t });

@@ -541,7 +541,7 @@ def role_profile(name: str, text: str) -> dict[str, Any]:
     tools, _ = tools_from(meta.get("tools"))
     data: dict[str, Any] = {"name": name, "description": str(meta.get("description") or ""),
                             "system_prompt": body.strip() + "\n", "tools": tools or list(DEFAULT_ROLE_TOOLS)}
-    for key in ("blocks", "max_steps", "think", "temperature", "top_p", "auto_approve_writes", "standards", "variables"):
+    for key in ("blocks", "max_steps", "think", "temperature", "top_p", "auto_approve_writes", "standards", "finish_with", "variables"):
         if key in meta and meta[key] is not None:
             data[key] = meta[key]
     return data
@@ -551,7 +551,7 @@ def role_markdown(profile: Any) -> str:
     """Profile → 역할 마크다운 (기존 용도를 하네스로 옮길 때)."""
     data = profile.model_dump()
     meta = {"name": data["name"], "description": data.get("description") or "", "tools": data["tools"]}
-    for key in ("blocks", "max_steps", "think", "temperature", "top_p", "auto_approve_writes", "standards", "variables"):
+    for key in ("blocks", "max_steps", "think", "temperature", "top_p", "auto_approve_writes", "standards", "finish_with", "variables"):
         if data.get(key) not in (None, {}, False) or (key == "think" and data.get(key) is False):
             meta[key] = data[key]
     return join_front(meta, data.get("system_prompt") or "")

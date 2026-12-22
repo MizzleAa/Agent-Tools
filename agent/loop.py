@@ -143,6 +143,8 @@ class Agent:
         self._given: list[str] = []       # S-5: 사용자가 준 파일 (실행 시작 때 이미 있던 것)
         self._plan_end_nudged = False     # S-4: 도구를 쓴 뒤 '…하겠습니다' 로 끝난 답을 되돌려 보냈는지
         self._steps_nudged = False        # S-4: 번호 매긴 단계의 결과가 답에 다 있는지 되돌려 보냈는지
+        self._finish_nudged = 0           # 용도의 finish_with 도구를 쓰지 않고 끝내려 해서 되돌려 보낸 횟수
+        self._follow_up = False           # 이어서 한 대화인지 (되묻는 말에는 finish_with 를 보지 않는다)
         self._unlock_nudged = False       # S-3: 조회만인데 변경 허용을 켜 달라고 해서 되돌려 보냈는지
         self._han_nudged = False          # API-18: 한자 섞인 답을 고쳐 쓰게 했는지
         self._finish = ""                 # 마지막 모델 응답의 finish_reason
@@ -307,7 +309,7 @@ class Agent:
                 print(f"작업기록을 남기지 못했습니다: {e}")
 
     def _run(self, task: str, history: list[dict[str, Any]] | None, parent_run_id: str) -> Iterator[Event]:
-        self._task = task
+        self._task, self._follow_up = task, bool(history)
         self._wants_images = bool(IMAGE_ASK.search(task)) and "api_get" in self.tools
         if self.workdir is not None:
             self._boundary = Boundary(self.settings.workspace_path, self.workdir, task)
@@ -452,6 +454,10 @@ class Agent:
             self._plan_end_nudged = True
             return "act", "도구를 쓴 뒤 '…하겠습니다' 로 끝내려 해서 남은 일을 하거나 결과로 끝맺으라고 되돌려 보냄", \
                 self._msg("plan_ending")
+        if (left := self._left_to_finish(used)) and self._finish_nudged < 2:   # 분석만 하고 '끝'이라고 한 답
+            self._finish_nudged += 1
+            return "act", f"아직 할 단계가 남았는데({', '.join(n.split('__')[-1] for n in left)} 를 쓰지 않음) 끝내려 해서 이어서 하라고 되돌려 보냄", \
+                self._msg("finish_with", left=", ".join(left))
         if not used and self._net_tools() and _ASK_BACK.search(answer) and not asks_for_credentials(answer) \
                 and not self._try_nudged:
             self._try_nudged = True   # LONG-1: 도구 0회로 '못 한다 · 알려 주시면' — 시도할 경로가 있으면 먼저 시도한다
@@ -841,6 +847,11 @@ class Agent:
                 problems += grounding.check(content, self._ledger, self._corpus, self._documented, where=f"보고 파일 '{name}'")
         self._grounded = (answer, problems)
         return problems
+
+    def _left_to_finish(self, used: list[str]) -> list[str]:
+        """이 용도가 끝내기 전에 쓰게 돼 있는 도구(finish_with) — 일을 시작해 놓고 그중 하나도 쓰지 않았을 때만."""
+        want = [n for n in self.profile.finish_with or [] if n in self.tools]
+        return want if used and not self._follow_up and not set(want) & set(used) else []
 
     def _step_gaps(self, answer: str) -> tuple[list[int], list[tuple[int, int]]]:
         """지시한 단계 중 답에 결과가 없는 단계, 'N줄 요약' 인데 요약이 없는 단계."""

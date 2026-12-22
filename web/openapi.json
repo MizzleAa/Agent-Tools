@@ -5870,6 +5870,20 @@
             "title": "Description",
             "type": "string"
           },
+          "finish_with": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finish With"
+          },
           "max_steps": {
             "anyOf": [
               {
@@ -5980,6 +5994,20 @@
             "title": "Description",
             "type": "string"
           },
+          "finish_with": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finish With"
+          },
           "max_steps": {
             "anyOf": [
               {
@@ -6068,6 +6096,7 @@
           "top_p",
           "auto_approve_writes",
           "standards",
+          "finish_with",
           "variables"
         ],
         "title": "Profile",

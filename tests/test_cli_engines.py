@@ -217,6 +217,41 @@ def test_mcp_servers_reach_cli_engines(cc, fake, tmp_path, monkeypatch):  # noqa
         mcp.hub.close_all()
 
 
+@pytest.mark.parametrize("steps, notes, prompts_sent", [
+    ("look,save", 1, 2),        # 살펴보기만 하고 끝냄 → 되돌려 보내니 저장까지
+    ("look,save_it,look", 2, 3),   # 두 번 말해도 하지 않으면 그대로 끝낸다
+    ("save", 0, 1), ("-", 0, 1)])  # 처음부터 다 했거나, 묻기만 해서 도구를 쓰지 않음
+def test_cli_role_does_not_finish_without_its_last_tool(cc, fake, tmp_path, monkeypatch, steps, notes, prompts_sent):  # noqa: F811
+    """용도의 finish_with 를 CLI 대화에서도 지킨다 — 분석만 하고 '이제 만들겠습니다' 로 끝난 응답을 이어서 하게."""
+    import yaml
+    from agent import config, mcp
+    conn = tmp_path / "connections.yaml"
+    conn.write_text(yaml.safe_dump({"mcp_servers": [{"name": "fake", "command": "python", "args": [str(Path(__file__).with_name("fake_mcp_server.py"))]}]}), encoding="utf-8")
+    monkeypatch.setattr(config, "CONNECTIONS_FILE", conn)
+    monkeypatch.setenv("FAKE_MCP_STEPS", steps)
+    harness.create_scope("proj", "프로젝트", "project")
+    role = harness.root("proj") / "agents" / "maker.md"
+    role.parent.mkdir(parents=True, exist_ok=True)
+    role.write_text(harness.join_front({"description": "만들기", "tools": ["mcp__fake__look", "mcp__fake__save"], "finish_with": "mcp__fake__save"}, "살펴보고 저장한다."), encoding="utf-8")
+    pid = project(cc, tmp_path / "p")
+    try:
+        sid = cc.post(f"{B}/projects/{pid}/sessions", json={"engine": "gemini", "profile": "maker", "harness": "proj"}).json()["id"]
+        assert cc.post(f"{B}/sessions/{sid}/messages", json={"text": "만들어 줘"}).status_code == 200
+        wait(cc, sid, lambda s: s["status"] == "COMPLETED")
+        sent = [p["prompt"][0]["text"] for p in fake("session/prompt")]
+        said = [m["blocks"][0]["text"] for m in history(cc, sid) if m["kind"] == "notice"]
+        assert (len(said), len(sent)) == (notes, prompts_sent)
+        assert all("save" in t for t in said) and all("아직 끝나지 않았습니다" in t for t in sent[1:])
+        # 이어서 한 요청에는 요구하지 않는다
+        monkeypatch.setenv("FAKE_MCP_STEPS", "look")
+        assert cc.post(f"{B}/sessions/{sid}/messages", json={"text": "몇 개였지?"}).status_code == 200
+        wait(cc, sid, lambda s: s["status"] == "COMPLETED")
+        assert len(fake("session/prompt")) == prompts_sent + 1
+        cc.post(f"{B}/sessions/{sid}/process/stop")
+    finally:
+        mcp.hub.close_all()
+
+
 # ───────────────────────── Google 이 개인 계정의 Gemini CLI 를 막음 (2026-06-18) → 안내 · API 키 · Antigravity CLI
 
 @pytest.fixture
@@ -460,6 +495,21 @@ def test_antigravity_cards_show_what_is_written_and_run(tmp_path):
         b = start(tid, "new_tool", kind, "새 도구", {"Target": "C:/p", "Force": True})
         assert (b["name"], b["input"]) == ("새 도구", {"Target": "C:/p", "Force": True}), kind
     assert engines._gemini_tool({"name": "new_tool", "kind": "delete", "title": "t", "rawInput": {"Path": "a"}})[2] == "edit"
+
+
+def test_antigravity_steps_show_as_a_to_do_list(tmp_path):
+    """Gemini 가 세운 단계(update_steps)는 'Run update_steps' 가 아니라 할 일 목록 카드로 — Claude Code 의 TodoWrite 와 같은 모양."""
+    def show(name, raw):
+        return engines._gemini_tool({"name": name, "kind": "other", "title": "Run update_steps", "rawInput": raw})
+    steps = [{"status": "done", "title": "이미지 분석"}, {"status": "in_progress", "title": "데이터셋 만들기"}, {"status": "pending", "title": "요약"}]
+    name, inp, category = show("update_steps", {"steps": steps})
+    assert (name, category) == ("TodoWrite", "other")
+    assert inp == {"todos": [{"content": "이미지 분석", "status": "completed"}, {"content": "데이터셋 만들기", "status": "in_progress"},
+                             {"content": "요약", "status": "pending"}]}
+    # 다른 도구가 같은 모양의 인자를 넣어도, 모르는 모양의 update_steps 도 — 인자를 그대로 보인다
+    assert show("new_tool", {"steps": steps})[:2] == ("Run update_steps", {"steps": steps})
+    for odd in ({"steps": "x"}, {"steps": ["x"]}, {"steps": steps, "Path": "C:/p"}, {}):
+        assert show("update_steps", odd)[:2] == ("Run update_steps", odd)
 
 
 def agy_rules() -> dict:

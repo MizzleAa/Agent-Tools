@@ -1,6 +1,6 @@
 from types import SimpleNamespace
 
-from agent.events import ApprovalRequested, Final, LLMCall, RunStarted, ToolCall, ToolResult
+from agent.events import ApprovalRequested, Final, LLMCall, Note, RunStarted, ToolCall, ToolResult
 from agent.llm import LLMClient, _parse_tool_call
 from agent.config import Backend, Sampling
 from agent.loop import Agent
@@ -34,6 +34,32 @@ def test_tool_result_is_fed_back_to_model(settings, profile, ws):
     final = events[-1]
     assert final.status == "done" and "42" in final.answer and final.steps == 2
     assert final.tools_used == ["read_file"]
+
+
+def test_role_can_name_the_tool_it_does_not_finish_without(settings, profile, ws):
+    """용도의 finish_with: 분석만 하고 '끝'이라고 하면, 남은 단계를 이어서 하라고 되돌려 보낸다."""
+    (ws / "a.txt").write_text("x", encoding="utf-8")
+    profile.finish_with = ["list_dir"]
+    llm = FakeLLM([reply(call("read_file", path="a.txt")), reply(content="분석 결과입니다"), reply(call("list_dir", path=".")), reply(content="만들고 확인했습니다")])
+    events = run(Agent(settings, profile, llm=llm))
+    [note] = of(events, Note)
+    assert note.kind == "act" and "list_dir" in note.message and "list_dir" in note.injected
+    assert events[-1].answer == "만들고 확인했습니다" and events[-1].tools_used == ["read_file", "list_dir"]
+
+
+def test_finish_with_reminds_twice_at_most_and_leaves_questions_alone(settings, profile, ws):
+    (ws / "a.txt").write_text("x", encoding="utf-8")
+    read = reply(call("read_file", path="a.txt"))
+
+    def notes(replies, tool="list_dir", history=None):
+        profile.finish_with = [tool]
+        events = list(Agent(settings, profile, llm=FakeLLM(replies)).run("작업", history))
+        return len(of(events, Note)), events[-1].answer
+    assert notes([read, reply(content="0장입니다"), reply(content="0장이라"), reply(content="만들지 않았습니다")]) == (2, "만들지 않았습니다")
+    assert notes([reply(content="안녕하세요")]) == (0, "안녕하세요")                             # 도구를 쓰지 않은 답 — 묻기만 한 것
+    assert notes([read, reply(content="42")], tool="mcp__down__save") == (0, "42")             # 붙지 않은 도구(서버가 꺼짐)는 요구하지 않는다
+    before = [{"role": "user", "content": "만들어 줘"}, {"role": "assistant", "content": "만들었습니다"}]
+    assert notes([read, reply(content="10장이었습니다")], history=before) == (0, "10장이었습니다")   # 이어서 묻는 말
 
 
 def test_unknown_tool_and_bad_arguments_return_errors_not_crash(settings, profile):

@@ -38,7 +38,7 @@ from claude_agent_sdk import (
     UserMessage,
 )
 
-from agent import config, mcp
+from agent import config, mcp, prompts
 
 from .attachments import Attachments
 from .cli import CliLocator
@@ -111,6 +111,9 @@ class Turn:
     status_text: str | None = None
     last_event_at: float = field(default_factory=time.time)
     stall_notified: bool = False
+    first: bool = False                              # 이 대화의 첫 요청인지 (용도의 finish_with 는 여기서만 본다)
+    reminded: int = 0                                # 남은 단계를 이어서 하라고 되돌려 보낸 횟수
+    before: list[dict[str, Any]] = field(default_factory=list)   # 되돌려 보내기 전까지의 결과 (걸린 시간 · 토큰을 더한다)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -142,6 +145,7 @@ class Runner:
     engine: str = "claude"
     driver: Any = None      # Codex · Gemini 드라이버 (engines.py) — Claude 는 None (handle.client 를 쓴다)
     commands: list[dict[str, Any]] | None = None   # 이 CLI 의 '/' 명령 (commands.py 모양) — 입력창 목록
+    finish_with: list[str] = field(default_factory=list)   # 끝내기 전에 쓸 도구 (용도 머리말) — 붙은 MCP 서버의 것만
 
 
 @dataclass
@@ -511,6 +515,8 @@ class SessionManager:
             raise AppError(500, "instructions_failed", f"설정 · 프롬프트 / 하네스 지침을 만들지 못했습니다: {e}") from e
         runner = Runner(session_id, row["claude_session_id"], engine=engine)
         plan = await self._mcp_plan(session_id, ins)
+        attached = {x.server.name for x in plan.launches}
+        runner.finish_with = [n for n in ins.get("finish_with") or [] if mcp.split_ref(n)[0] in attached]
         cfg = self.settings.all()
         try:
             runner.driver = await asyncio.to_thread(engines.make_driver, engine, _EngineSink(self, runner), wd,
@@ -801,8 +807,15 @@ class SessionManager:
 
     def _engine_result(self, r: Runner, res: dict[str, Any]) -> None:
         """Codex · Gemini 응답 끝 → _on_result 와 같은 처리."""
+        if self._go_on(r, res):
+            return
         sid = r.session_id
         turn, r.turn = r.turn, None
+        if turn and turn.before:   # 되돌려 보낸 응답은 한 응답으로 센다
+            parts = [*turn.before, res]
+            usage = [p["usage"] for p in parts if p.get("usage")]
+            res = {**res, "duration_ms": sum(p.get("duration_ms") or 0 for p in parts),
+                   "usage": {k: sum(u.get(k) or 0 for u in usage) for k in usage[0]} if usage else None}
         if r.handle:
             self.procs.set_status(r.handle, "READY")
         interrupted = bool(res.get("interrupted") or (turn and turn.interrupted))
@@ -822,6 +835,32 @@ class SessionManager:
             status, err = COMPLETED, None
         self.hub.publish("turn.completed", sid, {"result": result})
         self.set_status(sid, status, err)
+
+    def _go_on(self, r: Runner, res: dict[str, Any]) -> bool:
+        """용도의 finish_with 도구를 쓰지 않고 응답이 끝났으면 남은 단계를 이어서 하라고 되돌려 보낸다 (로컬 실행의 agent/loop.py 와 같은 규칙:
+        일을 시작해 놓고 끝까지 하지 않았을 때만 · 대화의 첫 요청에서만 · 최대 2번). 되돌려 보냈으면 True — 응답은 아직 끝나지 않았다."""
+        turn = r.turn
+        if not (turn and r.driver and r.finish_with and turn.first and turn.reminded < 2) or turn.interrupted or r.stopping \
+                or res.get("is_error") or res.get("interrupted"):
+            return False
+        used = {b.get("name") for m in turn.messages for b in m.get("blocks") or [] if b.get("type") == "tool_use"}
+        if used & set(r.finish_with) or not any(str(n).startswith(mcp.PREFIX) for n in used):
+            return False
+        turn.reminded += 1
+        turn.before.append(res)
+        left = ", ".join(mcp.split_ref(n)[1] for n in r.finish_with)
+        r.driver.sink.message({"uuid": uuid.uuid4().hex, "role": "user", "kind": "notice", "model": None, "message_id": None, "parent_tool_use_id": None,
+                               "blocks": [{"type": "text", "text": f"↺ 아직 할 단계가 남았는데({left} 를 쓰지 않음) 끝내려 해서 이어서 하라고 되돌려 보냈습니다."}]})
+        asyncio.create_task(self._send_again(r, turn, prompts.load_prompts().message("finish_with", left=left)))
+        return True
+
+    async def _send_again(self, r: Runner, turn: Turn, text: str) -> None:
+        try:
+            if turn.interrupted:   # 그사이 사용자가 중단했다
+                return self._engine_result(r, {"subtype": "cancelled", "interrupted": True})
+            await r.driver.send(text, [], False)
+        except Exception as e:  # noqa: BLE001
+            self._engine_result(r, {"subtype": "error", "is_error": True, "errors": [f"이어서 하라는 말을 CLI 로 보내지 못했습니다: {getattr(e, 'message', None) or e}"]})
 
     async def _engine_ask(self, r: Runner, tool_name: str, tool_use_id: str, tool_input: dict[str, Any], category: str) -> str:
         """Codex · Gemini 의 승인 요청 → 화면 승인 패널. 'allow' · 'deny' · 'interrupt'.
@@ -947,7 +986,7 @@ class SessionManager:
         local_id = "local-" + uuid.uuid4().hex[:10]
         prompt = {"uuid": None, "local_id": local_id, "role": "user", "kind": "prompt", "blocks": blocks,
                   "model": None, "message_id": None, "parent_tool_use_id": None}
-        turn = Turn(id=uuid.uuid4().hex, started_at=time.time(), prompt=prompt)
+        turn = Turn(id=uuid.uuid4().hex, started_at=time.time(), prompt=prompt, first=not row["has_transcript"])
         r.turn = turn
         r.last_activity = time.time()
         if r.handle:

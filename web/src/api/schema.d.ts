@@ -4957,6 +4957,8 @@ export interface components {
              * @default
              */
             description?: string;
+            /** Finish With */
+            finish_with?: string[] | null;
             /** Max Steps */
             max_steps?: number | null;
             /** Name */
@@ -4995,6 +4997,8 @@ export interface components {
              * @default
              */
             description: string;
+            /** Finish With */
+            finish_with: string[] | null;
             /** Max Steps */
             max_steps: number | null;
             /** Name */

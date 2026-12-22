@@ -1427,6 +1427,12 @@ def _agy_tool(name: str, raw: dict[str, Any], kind: str, title: str) -> tuple[st
     if name == "edit_file" and isinstance(raw.get("Replacement"), str):
         return "Edit", {"file_path": str(raw.get("Path") or title), "old_string": str(raw.get("Target") or ""),
                         "new_string": raw["Replacement"]}, "edit"
+    steps = raw.get("steps")
+    if name == "update_steps" and set(raw) == {"steps"} and isinstance(steps, list) and all(isinstance(x, dict) for x in steps):
+        # 할 일 목록 — Claude Code 의 TodoWrite 와 같은 카드로 (모르는 칸이 있으면 아래에서 인자를 그대로 보인다)
+        state = {"done": "completed", "completed": "completed", "in_progress": "in_progress"}
+        return "TodoWrite", {"todos": [{"content": str(x.get("title") or ""), "status": state.get(str(x.get("status")), "pending")}
+                                       for x in steps]}, "other"
     if kind in ("read", "search"):
         return None
     return title or name, dict(raw), {"edit": "edit", "delete": "edit", "move": "edit", "execute": "command"}.get(kind, "other")

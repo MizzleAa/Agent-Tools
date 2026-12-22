@@ -86,7 +86,8 @@ def build(profile: str | None, workdir: Path | None = None, settings: config.Set
     from agent import mcp
     servers = sorted({mcp.split_ref(r)[0] for r in agent._mcp_refs})   # 용도 · 하네스가 부른 MCP 서버 (값은 manager 가 붙일 때)
     return {"profile": name, "harness": s.harness, "sections": sections, "text": text, "roles": roles(scopes),
-            "dirs": [str(harness.root(sc)) for sc in scopes], "mcp": servers}
+            "dirs": [str(harness.root(sc)) for sc in scopes], "mcp": servers,
+            "finish_with": [n for n in agent.profile.finish_with or [] if n.startswith(mcp.PREFIX)]}   # CLI 와 이름이 같은 것은 MCP 도구뿐
 
 
 def _title(sid: str) -> str:
