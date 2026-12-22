@@ -3,7 +3,10 @@
 - Codex: `codex app-server` (줄 단위 JSON, "jsonrpc" 칸 없음). 지침(설정 · 프롬프트 + 하네스)은 thread/start 의 developerInstructions.
   승인: item/commandExecution/requestApproval · item/fileChange/requestApproval → 화면 승인 패널.
   approvalPolicy 는 늘 "untrusted" — Windows 에서는 Codex 샌드박스가 강제되지 않아 승인 창이 유일한 안전장치다.
-- Gemini: `gemini --acp` (Agent Client Protocol, JSON-RPC 2.0). 시스템 지침을 넣는 칸이 없어 대화 첫 요청 앞에 지침을 붙인다
+- Gemini: `gemini --acp` 또는 Antigravity CLI `agy acp` (둘 다 Agent Client Protocol, JSON-RPC 2.0 — 같은 드라이버).
+  2026-06-18 부터 Google 이 개인 Google 계정의 Gemini CLI 로그인을 막아(UNSUPPORTED_CLIENT) 같은 계정은 Antigravity CLI 로,
+  아니면 Gemini API 키(GEMINI_API_KEY — 관리 화면에서 넣는다)로 쓴다. agy 가 이 PC 에 있으면 그것을 먼저 쓴다.
+  시스템 지침을 넣는 칸이 없어 대화 첫 요청 앞에 지침을 붙인다
   (Gemini 도 자기 문맥(<session_context>)을 같은 방식으로 넣는다). 승인: session/request_permission → 화면 승인 패널.
   '항상 허용'은 고르지 않는다 (Gemini 는 그것을 세션 전체 자동 편집으로 바꾼다).
 - 설치는 이 PC 에 한 번: Agent/runtime/<엔진>-cli 에 npm 으로 (전역 설치·설정을 바꾸지 않음). Codex 는 데스크톱 앱이 깔아 둔 것도 찾는다.
@@ -257,11 +260,23 @@ class EngineCli:
     source: str | None = None
     version: str | None = None
     error: str | None = None
+    flavor: str = ""        # gemini 엔진: "agy" = Antigravity CLI (agy acp), "" = Gemini CLI (gemini --acp)
+
+
+AGY_EXE = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "agy" / "bin" / "agy.exe"
+AGY_INSTALL_URL = "https://antigravity.google/cli/install.ps1"
+
+
+def _agy_candidate() -> str | None:
+    """Antigravity CLI (Google 의 Gemini CLI 후속): 설치 기본 위치 → PATH."""
+    if sys.platform == "win32" and AGY_EXE.is_file():
+        return str(AGY_EXE)
+    return shutil.which("agy")
 
 
 def locate(engine: str, override: str = "") -> EngineCli:
     """찾는 순서 — Codex: 설정 경로 → 데스크톱 앱(%LOCALAPPDATA%/OpenAI/Codex/bin/*/codex.exe, 최신) → runtime/codex-cli → PATH.
-    Gemini: 설정 경로 → runtime/gemini-cli → PATH."""
+    Gemini: 설정 경로 → Antigravity CLI(agy — 개인 Google 계정은 이것만 된다) → runtime/gemini-cli → PATH."""
     node = node_path()
 
     def from_path(p: str, source: str) -> EngineCli:
@@ -269,7 +284,8 @@ def locate(engine: str, override: str = "") -> EngineCli:
             if not node:
                 return EngineCli(engine, False, path=p, source=source, error="Node.js 가 없습니다 (node 명령을 찾지 못함)")
             return EngineCli(engine, True, [node, p], p, source, _pkg_version(Path(p)))
-        return EngineCli(engine, True, [p], p, source)
+        flavor = "agy" if engine == "gemini" and Path(p).stem.lower() == "agy" else ""
+        return EngineCli(engine, True, [p], p, source, flavor=flavor)
 
     if override.strip():
         p = override.strip()
@@ -280,6 +296,8 @@ def locate(engine: str, override: str = "") -> EngineCli:
         exes = glob.glob(os.path.expandvars(r"%LOCALAPPDATA%\OpenAI\Codex\bin\*\codex.exe")) if sys.platform == "win32" else []
         if exes:
             return from_path(max(exes, key=os.path.getmtime), "Codex 앱")
+    if engine == "gemini" and (agy := _agy_candidate()):
+        return from_path(agy, "Antigravity CLI")
     if (js := _runtime_js(engine)) is not None:
         return from_path(str(js), "이 PC 설치 (runtime)")
     if found := shutil.which(engine):
@@ -309,9 +327,11 @@ class Installer:
     def status(self, engine: str) -> dict[str, Any]:
         return self.state.get(engine, {"state": "idle"})
 
-    async def install(self, engine: str) -> dict[str, Any]:
+    async def install(self, engine: str, cli: str = "") -> dict[str, Any]:
         if self.status(engine).get("state") == "running":
             return self.status(engine)
+        if engine == "gemini" and cli == "antigravity":
+            return await self._install_agy()
         npm = shutil.which("npm") or shutil.which("npm.cmd")
         if not npm:
             raise EngineError("npm_missing", "npm(Node.js)이 없어 설치할 수 없습니다. Node.js 를 먼저 설치하세요.", 409)
@@ -337,6 +357,38 @@ class Installer:
         return self.status(engine)
 
 
+    async def _install_agy(self) -> dict[str, Any]:
+        """Antigravity CLI: Google 의 설치 스크립트를 받아 PATH · 별칭은 건드리지 않고(--skip-path --skip-aliases) 설치한다
+        (%LOCALAPPDATA%\\agy\\bin\\agy.exe — locate 가 찾는다). Windows 만."""
+        if sys.platform != "win32":
+            raise EngineError("unsupported", "Antigravity CLI 설치 버튼은 Windows 에서만 됩니다", 409)
+        self.state["gemini"] = {"state": "running", "started": time.time(), "log": ""}
+
+        async def run() -> None:
+            script = RUNTIME / "agy-install.ps1"
+            try:
+                import httpx
+                async with httpx.AsyncClient(timeout=60, follow_redirects=True) as c:
+                    r = await c.get(AGY_INSTALL_URL)
+                    r.raise_for_status()
+                script.parent.mkdir(parents=True, exist_ok=True)
+                script.write_bytes(r.content)
+                p = await asyncio.create_subprocess_exec(
+                    "powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script), "--skip-path", "--skip-aliases",
+                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT, env=_env(), creationflags=_NO_WINDOW)
+                out, _ = await asyncio.wait_for(p.communicate(), 900)
+                text = out.decode("utf-8", "replace")[-3000:]
+                ok = p.returncode == 0 and _agy_candidate() is not None
+                self.state["gemini"] = {"state": "done" if ok else "failed", "log": text,
+                                        "error": None if ok else f"Antigravity CLI 설치 실패 (exit {p.returncode})"}
+            except Exception as e:  # noqa: BLE001
+                self.state["gemini"] = {"state": "failed", "error": f"{type(e).__name__}: {e}", "log": ""}
+            status_cache.clear()
+
+        asyncio.create_task(run())
+        return self.status("gemini")
+
+
 installer = Installer()
 
 
@@ -346,8 +398,79 @@ def gemini_home() -> Path:
     return Path(os.environ.get("GEMINI_CLI_HOME") or Path.home()) / ".gemini"
 
 
+_BLOCKED = re.compile(r"no longer supported for Gemini Code Assist for individuals|UNSUPPORTED_CLIENT", re.I)
+BLOCKED_MARK = RUNTIME / "gemini-cli" / "personal-blocked.json"
+BLOCKED_GUIDE = ("Google 이 2026년 6월 18일부터 개인 Google 계정(무료 · AI Pro · Ultra)으로 Gemini CLI 를 쓰는 것을 막았습니다 "
+                 "(Google 의 안내: Antigravity 로 옮기라). 같은 Google 계정으로 계속 쓰려면 아래 'Antigravity CLI 설치' 뒤 '로그인'을 "
+                 "누르세요. 또는 Gemini API 키(Google AI Studio, 유료)를 넣거나, 회사 Gemini Code Assist Standard·Enterprise 계정으로 "
+                 "로그인하세요.")
+
+
+def personal_blocked(text: str | None) -> bool:
+    """Google 이 개인 계정의 Gemini CLI 를 거절한 오류인지."""
+    return bool(text and _BLOCKED.search(text))
+
+
+def explain(text: str | None) -> str:
+    """CLI 오류를 사용자에게 보일 말로 (개인 계정 막힘이면 한국어 안내 + 원문)."""
+    if personal_blocked(text):
+        return f"{BLOCKED_GUIDE} (원문: {str(text)[:200]})"
+    return str(text or "")
+
+
+def mark_blocked(account: str | None = None) -> None:
+    try:
+        BLOCKED_MARK.parent.mkdir(parents=True, exist_ok=True)
+        BLOCKED_MARK.write_text(json.dumps({"at": time.time(), "account": account}), encoding="utf-8")
+    except OSError:
+        pass
+    status_cache.clear("gemini")
+
+
+def clear_blocked() -> None:
+    try:
+        BLOCKED_MARK.unlink(missing_ok=True)
+    except OSError:
+        pass
+    status_cache.clear("gemini")
+
+
+def blocked_info() -> dict[str, Any] | None:
+    try:
+        return json.loads(BLOCKED_MARK.read_text(encoding="utf-8")) if BLOCKED_MARK.is_file() else None
+    except (OSError, ValueError):
+        return None
+
+
+def gemini_api_key() -> str | None:
+    """관리 화면에서 넣은 Gemini API 키 (config/secrets.yaml 의 GEMINI_API_KEY · 환경변수)."""
+    return config.get_secret("GEMINI_API_KEY")
+
+
+def gemini_env(extra: dict[str, str] | None = None) -> dict[str, str]:
+    key = gemini_api_key()
+    return _env({**({"GEMINI_API_KEY": key} if key else {}), **(extra or {})})
+
+
+def agy_auth(cli: EngineCli) -> dict[str, Any]:
+    """Antigravity CLI 로그인 상태: `agy login --status` (0 = 로그인됨). API 키가 있으면 그것으로도 된다."""
+    try:
+        r = subprocess.run([*cli.argv, "login", "--status"], capture_output=True, text=True, timeout=30, encoding="utf-8",
+                           errors="replace", creationflags=_NO_WINDOW, env=_env())
+        ok = r.returncode == 0
+        m = re.search(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", (r.stdout or "") + (r.stderr or ""))
+    except Exception:  # noqa: BLE001
+        ok, m = False, None
+    if ok:
+        return {"logged_in": True, "method": "Google 로그인 (Antigravity)", "account": m.group(0) if m else None}
+    if gemini_api_key():
+        return {"logged_in": True, "method": "API 키 (GEMINI_API_KEY)", "account": None, "api_key": True}
+    return {"logged_in": False, "method": None, "account": None}
+
+
 def gemini_auth() -> dict[str, Any]:
-    """파일로 판단 (프로세스를 띄우지 않는다): 구글 로그인 자격 증명 또는 API 키 환경변수."""
+    """파일로 판단 (프로세스를 띄우지 않는다): 구글 로그인 자격 증명 또는 API 키.
+    개인 계정이 Google 에 막힌 것을 본 적이 있으면(blocked) 자격 증명이 있어도 '로그인 필요'로 — 다른 길(API 키 · Antigravity)을 안내한다."""
     home = gemini_home()
     try:
         selected = (json.loads((home / "settings.json").read_text(encoding="utf-8")).get("security") or {}).get("auth", {}).get("selectedType")
@@ -358,10 +481,14 @@ def gemini_auth() -> dict[str, Any]:
         account = json.loads((home / "google_accounts.json").read_text(encoding="utf-8")).get("active")
     except (OSError, ValueError, AttributeError):
         pass
+    blocked = blocked_info() is not None
+    if gemini_api_key() and (blocked or not (home / "oauth_creds.json").is_file() or selected == "gemini-api-key"):
+        return {"logged_in": True, "method": "API 키 (GEMINI_API_KEY)", "account": None, "selected": selected, "api_key": True}
     if (home / "oauth_creds.json").is_file():
+        if blocked:
+            return {"logged_in": False, "method": "Google 로그인 (개인 계정 — Google 이 막음)", "account": account,
+                    "selected": selected, "blocked": True, "error": BLOCKED_GUIDE}
         return {"logged_in": True, "method": "Google 로그인", "account": account, "selected": selected}
-    if os.environ.get("GEMINI_API_KEY"):
-        return {"logged_in": True, "method": "API 키 (GEMINI_API_KEY)", "account": None, "selected": selected}
     if os.environ.get("GOOGLE_GENAI_USE_VERTEXAI"):
         return {"logged_in": True, "method": "Vertex AI", "account": None, "selected": selected}
     return {"logged_in": False, "method": None, "account": None, "selected": selected,
@@ -423,8 +550,13 @@ class StatusCache:
                                account=probe.get("account"), models=probe.get("models") or [])
                     out["error"] = out["error"] or probe.get("error")
                 else:
-                    auth = gemini_auth()
-                    out.update(logged_in=auth["logged_in"], login_method=auth["method"], account=auth["account"])
+                    auth = await asyncio.to_thread(agy_auth, cli) if cli.flavor == "agy" else gemini_auth()
+                    out.update(logged_in=auth["logged_in"], login_method=auth["method"], account=auth["account"],
+                               blocked=bool(auth.get("blocked")))
+                    out["error"] = out["error"] or auth.get("error")
+            if engine == "gemini":
+                out.update(cli="antigravity" if cli.flavor == "agy" else "gemini", api_key=bool(gemini_api_key()),
+                           antigravity=_agy_candidate() is not None)
             self._data[engine] = (time.time(), out)
             return out
 
@@ -496,7 +628,8 @@ class LoginFlows:
         argv = list(cli.argv)
         if argv and Path(argv[0]).name.lower().startswith("node") and _GEMINI_URL_HOOK.is_file():
             argv = [argv[0], "--import", _GEMINI_URL_HOOK.as_uri(), *argv[1:]]   # 브라우저를 직접 열지 않고 주소를 파일로 넘긴다
-        rpc = JsonRpcProcess([*argv, "--acp"], env=_env({"GEMINI_CLI_NO_RELAUNCH": "true", "AGENT_LOGIN_URL_FILE": str(url_file)}))
+        acp = ["acp"] if cli.flavor == "agy" else ["--acp"]
+        rpc = JsonRpcProcess([*argv, *acp], env=_env({"GEMINI_CLI_NO_RELAUNCH": "true", "AGENT_LOGIN_URL_FILE": str(url_file)}))
         await rpc.start()
         self._procs["gemini"] = rpc
         try:
@@ -517,14 +650,22 @@ class LoginFlows:
         if task.done() and task.exception() is None:   # 이미 로그인돼 있었음
             await self._finish("gemini", {"state": "done", "url": None})
             return self.status("gemini")
+        if task.done() and personal_blocked(getattr(task.exception(), "message", None) or str(task.exception())):
+            mark_blocked()   # Google 이 개인 계정을 거절 — 다시 로그인해도 같다. 다른 길을 안내한다
+            await self._finish("gemini", {"state": "failed", "error": explain(getattr(task.exception(), "message", None))})
+            return self.status("gemini")
         self.state["gemini"] = {"state": "waiting", "url": url, "started": time.time(), "error": None}
 
         async def wait() -> None:
             try:
                 await task
+                clear_blocked()   # 로그인이 됐다 (Antigravity · 회사 계정) — 막힘 표시를 지운다
                 await self._finish("gemini", {"state": "done", "error": None})
             except Exception as e:  # noqa: BLE001
-                await self._finish("gemini", {"state": "failed", "error": getattr(e, "message", None) or str(e)})
+                msg = getattr(e, "message", None) or str(e)
+                if personal_blocked(msg):
+                    mark_blocked()
+                await self._finish("gemini", {"state": "failed", "error": explain(msg)})
 
         asyncio.create_task(wait())
         return self.status("gemini")
@@ -625,7 +766,7 @@ class CodexDriver(Driver):
         return {"approvalPolicy": "untrusted", "approvalsReviewer": "user", "sandbox": "workspace-write"}
 
     async def start(self, *, resume: str | None, instructions: str, model: str | None, effort: str | None, mode: str,
-                    dirs: list[str]) -> str:
+                    dirs: list[str], mcp: list[Any] | None = None) -> str:
         self.model, self.effort, self.mode = model or None, effort or None, mode
         self.rpc = JsonRpcProcess([*self.cli.argv, "app-server"], cwd=self.cwd, env=_env(), jsonrpc=False,
                                   on_notification=self._on_note, on_request=self._on_request, on_exit=self.sink.exited)
@@ -643,6 +784,9 @@ class CodexDriver(Driver):
         cfg: dict[str, Any] = {"model_reasoning_summary": "auto"}
         if self.effort:
             cfg["model_reasoning_effort"] = self.effort
+        from agent import mcp as mcp_mod
+        for launch in mcp or []:   # 용도 · 하네스가 부른 MCP 서버 (config.toml 의 [mcp_servers.<이름>] 를 이 대화에만)
+            cfg.update(mcp_mod.codex_config(launch))
         params = {**self._policy(), "cwd": str(self.cwd), "developerInstructions": instructions or None, "config": cfg,
                   **({"model": self.model} if self.model else {})}
         r = None
@@ -653,7 +797,14 @@ class CodexDriver(Driver):
                 self.sink.notice("warning", f"이전 Codex 스레드를 이어받지 못해 새로 시작합니다 (화면 기록은 그대로): {e.message}")
         try:
             if r is None:
-                r = await self.rpc.request("thread/start", params, 120)
+                try:
+                    r = await self.rpc.request("thread/start", params, 120)
+                except RpcError as e:
+                    if not mcp:
+                        raise
+                    self.sink.notice("warning", f"Codex 가 MCP 서버 설정을 받지 않아 MCP 서버 없이 시작합니다: {e.message}")
+                    params["config"] = {k: v for k, v in cfg.items() if not k.startswith("mcp_servers.")}
+                    r = await self.rpc.request("thread/start", params, 120)
         except Exception as e:  # noqa: BLE001
             await self.rpc.close(3)
             raise self._fail_start("대화를 시작하지 못했습니다", e) from e
@@ -828,45 +979,74 @@ class GeminiDriver(Driver):
         self.counter = itertools.count(1)
 
     async def start(self, *, resume: str | None, instructions: str, model: str | None, effort: str | None, mode: str,
-                    dirs: list[str]) -> str:
+                    dirs: list[str], mcp: list[Any] | None = None) -> str:
         self.model, self.mode, self.instructions = model or None, mode, instructions
-        if not gemini_auth()["logged_in"]:
-            raise EngineError("not_logged_in", "Gemini 로그인이 필요합니다 — 관리 › 외부 AI 모델 › CLI 의 Gemini '로그인'을 누르세요.", 409)
-        argv = [*self.cli.argv, "--acp"]
-        if dirs := [d for d in dirs if d and Path(d).is_dir()]:
-            argv += ["--include-directories", ",".join(dirs)]   # 하네스 · 첨부 폴더도 읽을 수 있게
-        self.rpc = JsonRpcProcess(argv, cwd=self.cwd, env=_env({"GEMINI_CLI_NO_RELAUNCH": "true"}),
+        agy = self.cli.flavor == "agy"
+        auth = gemini_auth() if not agy else {"logged_in": True}   # agy 는 시작하며 확인한다 (session/new 가 -32000)
+        if not auth["logged_in"]:
+            raise EngineError("not_logged_in", explain(auth.get("error")) if auth.get("blocked") else
+                              "Gemini 로그인이 필요합니다 — 관리 › 외부 AI 모델 › CLI 의 Gemini '로그인'을 누르세요.", 409)
+        dirs = [d for d in dirs if d and Path(d).is_dir()]
+        if agy:
+            argv = [*self.cli.argv, "acp", *[x for d in dirs for x in ("--add-dir", d)]]
+        else:
+            argv = [*self.cli.argv, "--acp", *(["--include-directories", ",".join(dirs)] if dirs else [])]   # 하네스 · 첨부 폴더도
+        self.rpc = JsonRpcProcess(argv, cwd=self.cwd, env=gemini_env({"GEMINI_CLI_NO_RELAUNCH": "true"}),
                                   on_notification=self._on_note, on_request=self._on_request, on_exit=self.sink.exited)
+        init: dict[str, Any] | None = None
         try:
             await self.rpc.start()
-            await self.rpc.request("initialize", {"protocolVersion": 1, "clientInfo": CLIENT_INFO,
-                                                  "clientCapabilities": {"fs": {"readTextFile": False, "writeTextFile": False},
-                                                                         "terminal": False}}, 45)
+            init = await self.rpc.request("initialize", {"protocolVersion": 1, "clientInfo": CLIENT_INFO,
+                                                         "clientCapabilities": {"fs": {"readTextFile": False, "writeTextFile": False},
+                                                                                "terminal": False}}, 45)
         except asyncio.TimeoutError as e:
             await self.rpc.close(3)
             raise EngineError("not_logged_in", "Gemini 가 로그인(브라우저)을 기다리느라 시작하지 못했습니다 — CLI 탭에서 다시 로그인하세요.", 409) from e
         except Exception as e:  # noqa: BLE001
             await self.rpc.close(3)
             raise self._fail_start("CLI 를 시작하지 못했습니다", e) from e
+        if gemini_api_key() and auth.get("api_key"):   # Gemini CLI: API 키로 쓰기 (개인 계정이 막혔거나 키만 있을 때)
+            try:
+                await self.rpc.request("authenticate", {"methodId": "gemini-api-key"}, 60)
+            except RpcError as e:
+                if not agy:
+                    await self.rpc.close(3)
+                    raise EngineError("not_logged_in", f"Gemini API 키로 로그인하지 못했습니다: {e.message}", 409) from e
+        from agent import mcp as mcp_mod
+        http_ok = bool(((init or {}).get("agentCapabilities") or {}).get("mcpCapabilities", {}).get("http"))
+        servers = [mcp_mod.acp_spec(x) for x in mcp or [] if x.server.transport == "stdio" or http_ok]
+        if skipped := [x.server.name for x in mcp or [] if x.server.transport == "http" and not http_ok]:
+            self.sink.notice("warning", f"이 CLI 는 HTTP MCP 서버를 받지 않아 빼고 시작합니다: {', '.join(skipped)}")
         r = None
         try:
             if resume:
                 self.loading = True   # 기록을 session/update 로 다시 흘려보낸다 — 화면 기록은 우리 DB 에 있으므로 버린다
                 try:
-                    r = await self.rpc.request("session/load", {"sessionId": resume, "cwd": str(self.cwd), "mcpServers": []}, 180)
+                    r = await self.rpc.request("session/load", {"sessionId": resume, "cwd": str(self.cwd), "mcpServers": servers}, 180)
                     self.session_id = resume
                 except RpcError as e:
                     self.sink.notice("warning", f"이전 Gemini 대화를 이어받지 못해 새로 시작합니다 (화면 기록은 그대로): {e.message}")
                 finally:
                     self.loading = False
             if self.session_id is None:
-                r = await self.rpc.request("session/new", {"cwd": str(self.cwd), "mcpServers": []}, 120)
+                try:
+                    r = await self.rpc.request("session/new", {"cwd": str(self.cwd), "mcpServers": servers}, 120)
+                except RpcError as e:   # Antigravity: Google 로그인이 없으면 API 키가 있을 때 그것으로 한 번 더
+                    if not (agy and e.code == -32000 and gemini_api_key()):
+                        raise
+                    await self.rpc.request("authenticate", {"methodId": "gemini-api-key"}, 60)
+                    r = await self.rpc.request("session/new", {"cwd": str(self.cwd), "mcpServers": servers}, 120)
                 self.session_id = (r or {}).get("sessionId")
                 self.needs_instructions = True
         except RpcError as e:
             await self.rpc.close(3)
+            if personal_blocked(e.message):
+                mark_blocked()
+                raise EngineError("not_logged_in", explain(e.message), 409) from e
             if e.code == -32000:
-                raise EngineError("not_logged_in", f"Gemini 로그인이 필요합니다 ({e.message}) — CLI 탭에서 로그인하세요.", 409) from e
+                who = "Antigravity" if agy else "Gemini"
+                raise EngineError("not_logged_in", f"{who} 로그인이 필요합니다 ({e.message}) — 관리 › 외부 AI 모델 › CLI 의 Gemini "
+                                  "'로그인'을 누르세요.", 409) from e
             raise self._fail_start("대화를 시작하지 못했습니다", e) from e
         except Exception as e:  # noqa: BLE001
             await self.rpc.close(3)
@@ -877,6 +1057,13 @@ class GeminiDriver(Driver):
         models = ((r or {}).get("models") or {})
         avail = [{"id": m.get("modelId"), "label": m.get("name") or m.get("modelId"), "default": m.get("modelId") == models.get("currentModelId")}
                  for m in models.get("availableModels") or [] if isinstance(m, dict) and m.get("modelId")]
+        if not avail:   # ACP 세션 설정(configOptions)의 model 고르기 (Antigravity)
+            opt = next((o for o in (r or {}).get("configOptions") or [] if isinstance(o, dict) and o.get("id") == "model"), None)
+            if opt:
+                cur = opt.get("currentValue")
+                models = {"currentModelId": cur}
+                avail = [{"id": o.get("value"), "label": o.get("name") or o.get("value"), "default": o.get("value") == cur}
+                         for o in opt.get("options") or [] if isinstance(o, dict) and o.get("value")]
         if avail:
             self.sink.remember_models(avail)
         try:
@@ -924,6 +1111,9 @@ class GeminiDriver(Driver):
         except Exception as e:  # noqa: BLE001
             self._close_blocks()
             msg = getattr(e, "message", None) or str(e)
+            if personal_blocked(msg):
+                mark_blocked()
+                msg = explain(msg)
             details = (getattr(e, "data", None) or {}).get("details") if isinstance(getattr(e, "data", None), dict) else None
             self.sink.completed({"subtype": "error", "is_error": True, "interrupted": False,
                                  "duration_ms": int((time.time() - self.started_at) * 1000), "usage": None,

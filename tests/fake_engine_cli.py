@@ -9,7 +9,11 @@ import os
 import sys
 
 LOG = os.environ.get("FAKE_ENGINE_LOG")
-GEMINI = "--acp" in sys.argv
+AGY = sys.argv[1:2] == ["acp"]            # Antigravity CLI: `agy acp`
+GEMINI = "--acp" in sys.argv or AGY
+BLOCKED_TEXT = ("Failed to sign in. Message: This client is no longer supported for Gemini Code Assist for individuals. "
+                "To continue using Gemini, please migrate to the Antigravity suite of products: https://antigravity.google")
+AUTHED = {"api_key": False}
 OUT_ID = [0]
 pending: dict[int, dict] = {}
 
@@ -123,6 +127,20 @@ def handle_gemini(msg: dict) -> None:
     m, p, rid = msg.get("method"), msg.get("params") or {}, msg.get("id")
     if m == "initialize":
         send({"id": rid, "result": {"protocolVersion": 1, "agentCapabilities": {"loadSession": True}, "authMethods": []}})
+    elif m == "authenticate":
+        log("authenticate", {**p, "key_in_env": bool(os.environ.get("GEMINI_API_KEY"))})
+        if os.environ.get("FAKE_GEMINI_BLOCKED") and p.get("methodId") == "oauth-personal":
+            send({"id": rid, "error": {"code": -32603, "message": BLOCKED_TEXT}})
+        else:
+            AUTHED["api_key"] = p.get("methodId") == "gemini-api-key"
+            send({"id": rid, "result": {}})
+    elif m == "session/new" and os.environ.get("FAKE_AGY_NEED_AUTH") and not AUTHED["api_key"]:
+        send({"id": rid, "error": {"code": -32000, "message": "Authentication required"}})
+    elif m == "session/new" and AGY:
+        log("session/new", p)
+        send({"id": rid, "result": {"sessionId": "ag-fake-1", "configOptions": [
+            {"id": "model", "name": "Model", "type": "select", "currentValue": "gemini-helium-high",
+             "options": [{"value": "gemini-helium-high", "name": "Gemini Helium (High)"}, {"value": "gemini-4-neon-medium", "name": "Gemini Neon"}]}]}})
     elif m == "session/new":
         log("session/new", p)
         send({"id": rid, "result": {"sessionId": "gs-fake-1", "models": {"availableModels": [{"modelId": "gemini-fake", "name": "Fake"}],
@@ -163,4 +181,11 @@ if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
     sys.stdin.reconfigure(encoding="utf-8")
     log("argv", sys.argv[1:])
+    if sys.argv[1:3] == ["login", "--status"]:   # agy login --status: 0 = 로그인됨
+        ok = not os.environ.get("FAKE_AGY_LOGGED_OUT")
+        print("Logged in as tester@example.com" if ok else "Not logged in")
+        sys.exit(0 if ok else 1)
+    if sys.argv[1:2] == ["--version"]:
+        print("1.6.0")
+        sys.exit(0)
     main()

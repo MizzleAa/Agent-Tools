@@ -27,7 +27,7 @@ from urllib.parse import urlsplit
 from openai import APIConnectionError, APIError, BadRequestError
 from pydantic import ValidationError
 
-from agent import accounts, apiauth, codecheck, harness, connections, evidence, grounding, image_store, locations, openapi, prompts, session, standards
+from agent import accounts, apiauth, codecheck, harness, connections, evidence, grounding, image_store, locations, mcp, openapi, prompts, session, standards
 from agent.boundary import Boundary
 from agent.config import Sampling, Settings
 from agent.context import chars_of, fit_to_budget, leaked_note, truncate_output
@@ -93,7 +93,7 @@ class Agent:
         workdir: 이 대화(세션) 전용 폴더. 주면 상대 경로·명령 실행의 기준이 되고, 끝날 때 작업기록.md 를 남긴다.
         record: False 면 작업기록.md 를 남기지 않는다 (워크플로의 노드 — 워크플로가 한 번에 남긴다)."""
         self.record = record
-        unknown = [t for t in profile.tools if t not in REGISTRY]
+        unknown = [t for t in profile.tools if t not in REGISTRY and not mcp.is_ref(t)]
         if unknown:
             raise ValueError(f"프로필 '{profile.name}' 에 없는 도구가 있습니다: {unknown}. 사용 가능: {sorted(REGISTRY)}")
         self.settings = settings
@@ -103,8 +103,11 @@ class Agent:
         self.approver = approver
         self.cancel = cancel or threading.Event()
         self.run_id = run_id or time.strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:4]
-        self.tools = {name: REGISTRY[name] for name in profile.tools}
+        self.tools = {name: REGISTRY[name] for name in profile.tools if name in REGISTRY}
         self._scopes = harness.active(settings.audience, settings.harness)   # 공통 + 회사 하네스 + 고른 하네스
+        # MCP 서버 도구 (용도의 mcp__… + 하네스 머리말 mcp:) — 실행을 시작할 때 연결해 붙인다 (agent/mcp.py)
+        self._mcp_refs = mcp.refs(profile.tools, harness.mcp_names(self._scopes))
+        self._mcp: mcp.Attached | None = None
         self._knowledge = harness.has_docs(settings.audience, self._scopes)   # 하네스 자료가 있으면 어느 용도든 찾기·읽기 도구를 붙인다
         if self._knowledge:
             for name in ("search_knowledge", "read_knowledge"):
@@ -213,7 +216,18 @@ class Agent:
             out.append(("project_instructions", "작업 폴더의 지침 파일", text))
         if self._knowledge:
             out.append(("knowledge", "하네스 자료", self._msg("knowledge_block", catalog=harness.catalog(self.settings.audience, items, self._scopes))))
+        if text := mcp.section(self._mcp, self._mcp_refs):
+            out.append(("mcp", "MCP 서버", text))
         return out
+
+    def _attach_mcp(self) -> list[str]:
+        """용도·하네스가 부른 MCP 서버에 연결해 그 도구를 붙인다. 안 되는 서버는 이유만 남기고 그 도구 없이 진행한다."""
+        if not self._mcp_refs or self._mcp is not None:
+            return []
+        self._mcp = mcp.attach(self.settings, self._mcp_refs, self.cancel)
+        for name, tool in self._mcp.tools.items():
+            self.tools.setdefault(name, tool)
+        return self._mcp.problems
 
     def system_prompt(self) -> str:
         return "\n\n".join(text for _, _, text in self.prompt_sections())
@@ -297,6 +311,7 @@ class Agent:
         self._wants_images = bool(IMAGE_ASK.search(task)) and "api_get" in self.tools
         if self.workdir is not None:
             self._boundary = Boundary(self.settings.workspace_path, self.workdir, task)
+        mcp_problems = self._attach_mcp()   # 도구 목록 · 시스템 지침보다 먼저 (서버가 준 도구와 안내가 들어간다)
         schemas = self.tool_schemas()
         if self.profile.standards and self.workdir is not None:
             self._lang = standards.detect_from_folder(self.workdir)   # 이어서 하는 대화면 이미 쓰던 언어의 규격을 붙인다
@@ -318,6 +333,8 @@ class Agent:
 
         yield RunStarted(self.run_id, task, self.profile.name, self.llm.model, parent_run_id,
                          str(self.workdir) if self.workdir else "")
+        for problem in mcp_problems:
+            yield Note(0, "mcp", problem, "")
 
         step = 0
         status = "max_steps"

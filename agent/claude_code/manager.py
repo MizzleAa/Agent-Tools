@@ -38,6 +38,8 @@ from claude_agent_sdk import (
     UserMessage,
 )
 
+from agent import config, mcp
+
 from .attachments import Attachments
 from .cli import CliLocator
 from .errors import AppError
@@ -458,6 +460,7 @@ class SessionManager:
             except Exception as e:  # noqa: BLE001 - 지침을 못 만들면 알리고 진행하지 않는다 (지침 없이 돌리지 않는다)
                 raise AppError(500, "instructions_failed", f"설정 · 프롬프트 / 하네스 지침을 만들지 못했습니다: {e}") from e
             harness_dirs = [d for d in ins["dirs"] if Path(d).is_dir()]   # 붙는 하네스(공통 + 고른 것) 폴더를 읽을 수 있게
+            plan = await self._mcp_plan(session_id, ins)
             opts = ClaudeAgentOptions(
                 system_prompt={"type": "preset", "preset": "claude_code", "append": ins["text"]} if ins["text"] else None,
                 agents=agents,
@@ -471,6 +474,8 @@ class SessionManager:
                 resume=row["claude_session_id"] if has_t else None,
                 session_id=None if has_t else row["claude_session_id"],
                 add_dirs=[str(self.attachments.dir_for(session_id)), *harness_dirs],
+                mcp_servers={x.server.name: mcp.claude_spec(x) for x in plan.launches},   # 용도 · 하네스가 부른 MCP 서버
+                allowed_tools=plan.read_tools,   # 서버가 읽기라고 알린 도구는 묻지 않는다 (나머지는 승인 패널)
                 settings=json.dumps({"claudeMdExcludes": instructions.dev_md_excludes()}, ensure_ascii=False),
                 extra_args=extra,
             )
@@ -486,6 +491,15 @@ class SessionManager:
             self._publish_session(session_id)
             return runner
 
+    async def _mcp_plan(self, session_id: str, ins: dict[str, Any]) -> Any:
+        """용도 · 하네스가 부른 MCP 서버 (로컬 · API 실행과 같은 서버). 붙지 못한 서버는 알림으로 알리고 그 서버 없이 시작한다."""
+        if not ins.get("mcp"):
+            return mcp.CliPlan()
+        plan = await asyncio.to_thread(mcp.cli_plan, config.load_settings(), list(ins["mcp"]))
+        for problem in plan.problems:
+            self.hub.publish("notice", session_id, {"level": "warning", "text": problem})
+        return plan
+
     async def _start_engine(self, row: dict[str, Any], wd: Path) -> Runner:
         """Codex · Gemini: 같은 지침(설정 · 프롬프트 + 하네스)을 붙여 CLI 를 띄우고, 재개면 그 CLI 의 대화를 이어받는다."""
         from . import engines, instructions
@@ -496,6 +510,7 @@ class SessionManager:
         except Exception as e:  # noqa: BLE001 - 지침 없이 돌리지 않는다
             raise AppError(500, "instructions_failed", f"설정 · 프롬프트 / 하네스 지침을 만들지 못했습니다: {e}") from e
         runner = Runner(session_id, row["claude_session_id"], engine=engine)
+        plan = await self._mcp_plan(session_id, ins)
         cfg = self.settings.all()
         try:
             runner.driver = await asyncio.to_thread(engines.make_driver, engine, _EngineSink(self, runner), wd,
@@ -510,7 +525,7 @@ class SessionManager:
             eid = await runner.driver.start(
                 resume=row["claude_session_id"] if row["has_transcript"] else None, instructions=ins["text"],
                 model=row["model"], effort=row.get("effort"), mode=row["permission_mode"],
-                dirs=[str(self.attachments.dir_for(session_id)), *ins["dirs"]])
+                dirs=[str(self.attachments.dir_for(session_id)), *ins["dirs"]], mcp=plan.launches)
         except engines.EngineError as e:
             self.procs.set_status(handle, "CRASHED")   # type: ignore[arg-type]
             raise AppError(e.status, e.code, e.message, {"stderr": runner.driver.stderr_tail[-8:]}) from e

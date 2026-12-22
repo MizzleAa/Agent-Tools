@@ -545,6 +545,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/claude-code/engines/gemini/api-key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Gemini API 키 저장 (개인 계정이 막혔을 때 · 값은 돌려주지 않음) */
+        put: operations["set_gemini_key_api_v1_claude_code_engines_gemini_api_key_put"];
+        post?: never;
+        /** Gemini API 키 지우기 */
+        delete: operations["delete_gemini_key_api_v1_claude_code_engines_gemini_api_key_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/claude-code/engines/{engine}/install": {
         parameters: {
             query?: never;
@@ -554,7 +572,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Codex · Gemini CLI 를 이 PC 에 설치 (Agent/runtime/<엔진>-cli 에 npm — 전역 설정은 그대로) */
+        /** Codex · Gemini CLI 를 이 PC 에 설치 (Agent/runtime/<엔진>-cli 에 npm — 전역 설정은 그대로). cli=antigravity 면 Google 의 Antigravity CLI(agy) — PATH · 별칭은 건드리지 않는다 */
         post: operations["engine_install_api_v1_claude_code_engines__engine__install_post"];
         delete?: never;
         options?: never;
@@ -1304,6 +1322,58 @@ export interface paths {
         get: operations["list_folder_api_v1_locations__loc_id__list_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mcp-servers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** MCP 서버 등록 */
+        post: operations["add_mcp_server_api_v1_mcp_servers_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mcp-servers/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** MCP 서버 고치기 (떠 있던 연결은 닫고 다음 호출에 새로 띄운다) */
+        put: operations["update_mcp_server_api_v1_mcp_servers__name__put"];
+        post?: never;
+        /** MCP 서버 지우기 */
+        delete: operations["delete_mcp_server_api_v1_mcp_servers__name__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mcp-servers/{name}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** MCP 서버 연결 시험 (띄워서 도구 목록을 받아 본다) */
+        post: operations["test_mcp_server_api_v1_mcp_servers__name__test_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2386,6 +2456,14 @@ export interface components {
              */
             title: string;
         };
+        /** ApiKeyIn */
+        ApiKeyIn: {
+            /**
+             * Key
+             * @description Gemini API 키 (Google AI Studio) — config/secrets.yaml 에만 저장하고 돌려주지 않는다
+             */
+            key: string;
+        };
         /** ApprovalDecision */
         ApprovalDecision: {
             /** Approved */
@@ -3092,6 +3170,29 @@ export interface components {
             /** Account */
             account: string | null;
             /**
+             * Antigravity
+             * @description Antigravity CLI(agy)가 이 PC 에 있다
+             * @default false
+             */
+            antigravity: boolean;
+            /**
+             * Api Key
+             * @description Gemini API 키가 저장돼 있다 (값은 돌려주지 않는다)
+             * @default false
+             */
+            api_key: boolean;
+            /**
+             * Blocked
+             * @description Google 이 개인 계정의 Gemini CLI 를 막은 것을 봤다 (다른 길: Antigravity · API 키)
+             * @default false
+             */
+            blocked: boolean;
+            /**
+             * Cli
+             * @description gemini 엔진이 쓰는 CLI: antigravity(agy acp) · gemini(gemini --acp)
+             */
+            cli: string | null;
+            /**
              * Engine
              * @enum {string}
              */
@@ -3601,6 +3702,12 @@ export interface components {
              */
             kind: string;
             /**
+             * Mcp
+             * @description 이 하네스를 쓰는 실행에 붙는 MCP 서버 (AGENT.md 머리말 mcp:)
+             * @default []
+             */
+            mcp: string[];
+            /**
              * Roles
              * @description 이 하네스의 용도 — 워크플로 노드에서 이 하네스를 고르면 용도 목록에 더해진다
              */
@@ -3844,6 +3951,11 @@ export interface components {
             allowed_hosts: components["schemas"]["HostInfo"][];
             /** Apis */
             apis: components["schemas"]["ApiInfo"][];
+            /**
+             * Mcp Servers
+             * @default []
+             */
+            mcp_servers: components["schemas"]["McpServerInfo"][];
             /** Sources */
             sources: components["schemas"]["SourceInfo"][];
         };
@@ -4003,6 +4115,235 @@ export interface components {
              * @description 로그인 주소 (manual 일 때 이것을 연다)
              */
             urls: string[];
+        };
+        /**
+         * McpChoice
+         * @description 용도의 도구로 고를 수 있는 MCP 서버 — 용도 tools 에 'mcp__<name>' 으로 넣으면 그 서버 도구 전부가 붙는다.
+         */
+        McpChoice: {
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /**
+             * Enabled
+             * @default true
+             */
+            enabled: boolean;
+            /** Name */
+            name: string;
+            /**
+             * Title
+             * @default
+             */
+            title: string;
+        };
+        /** McpProbe */
+        McpProbe: {
+            /**
+             * Error
+             * @default
+             */
+            error: string;
+            /**
+             * Instructions
+             * @default
+             */
+            instructions: string;
+            /** Ok */
+            ok: boolean;
+            /**
+             * Server
+             * @description 서버가 알려 준 이름 · 판
+             * @default
+             */
+            server: string;
+            /**
+             * Tools
+             * @default []
+             */
+            tools: components["schemas"]["McpToolInfo"][];
+        };
+        /**
+         * McpServerBody
+         * @description MCP 서버 등록 · 고치기. 비밀 값은 env · headers 에 '${secret:이름}' 으로 쓰고 값은 '토큰 저장'(secrets)에 넣는다.
+         */
+        McpServerBody: {
+            /**
+             * Api
+             * @description 주소·계정을 API_* 환경변수로 넘길 등록된 사내 API 이름 (선택)
+             * @default
+             */
+            api?: string;
+            /**
+             * Args
+             * @default []
+             */
+            args?: string[];
+            /**
+             * Command
+             * @description stdio: 띄울 프로그램 ('python' 이면 에이전트의 파이썬)
+             * @default
+             */
+            command?: string;
+            /**
+             * Cwd
+             * @default
+             */
+            cwd?: string;
+            /**
+             * Description
+             * @default
+             */
+            description?: string;
+            /**
+             * Enabled
+             * @default true
+             */
+            enabled?: boolean;
+            /**
+             * Env
+             * @default {}
+             */
+            env?: {
+                [key: string]: string;
+            };
+            /**
+             * Headers
+             * @default {}
+             */
+            headers?: {
+                [key: string]: string;
+            };
+            /**
+             * Name
+             * @description 도구 이름 앞부분 (mcp__<이름>__<도구>) — 영어 소문자·숫자·-
+             * @default
+             */
+            name?: string;
+            /**
+             * Read Tools
+             * @default []
+             */
+            read_tools?: string[];
+            /**
+             * Timeout
+             * @default 600
+             */
+            timeout?: number;
+            /**
+             * Title
+             * @default
+             */
+            title?: string;
+            /**
+             * Transport
+             * @default stdio
+             * @enum {string}
+             */
+            transport?: "stdio" | "http";
+            /**
+             * Url
+             * @description http: 서버 주소 (Streamable HTTP, 예 http://서버:8000/mcp)
+             * @default
+             */
+            url?: string;
+        };
+        /** McpServerInfo */
+        McpServerInfo: {
+            /**
+             * Api
+             * @default
+             */
+            api: string;
+            /**
+             * Args
+             * @default []
+             */
+            args: string[];
+            /**
+             * Command
+             * @default
+             */
+            command: string;
+            /**
+             * Connected
+             * @description 지금 연결이 떠 있는지 (처음 쓸 때 띄운다)
+             * @default false
+             */
+            connected: boolean;
+            /**
+             * Cwd
+             * @default
+             */
+            cwd: string;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /** Enabled */
+            enabled: boolean;
+            /**
+             * Env
+             * @description 관리자에게만 (비밀 값은 '${secret:이름}' 으로 적혀 있다)
+             * @default {}
+             */
+            env: {
+                [key: string]: string;
+            };
+            /**
+             * Headers
+             * @description 관리자에게만
+             * @default {}
+             */
+            headers: {
+                [key: string]: string;
+            };
+            /** Managed */
+            managed: boolean;
+            /** Name */
+            name: string;
+            /**
+             * Read Tools
+             * @default []
+             */
+            read_tools: string[];
+            /** Timeout */
+            timeout: number;
+            /**
+             * Title
+             * @default
+             */
+            title: string;
+            /**
+             * Tools
+             * @description 떠 있으면 도구 수
+             */
+            tools: number | null;
+            /**
+             * Transport
+             * @enum {string}
+             */
+            transport: "stdio" | "http";
+            /**
+             * Url
+             * @default
+             */
+            url: string;
+        };
+        /** McpToolInfo */
+        McpToolInfo: {
+            /** Description */
+            description: string;
+            /** Name */
+            name: string;
+            /**
+             * Read
+             * @description 참이면 읽기(바로 실행), 거짓이면 실행 전에 승인
+             */
+            read: boolean;
         };
         /** MessageInfo */
         MessageInfo: {
@@ -5644,6 +5985,11 @@ export interface components {
             max_nodes: number;
             /** Max Tools */
             max_tools: number;
+            /**
+             * Mcp Servers
+             * @default []
+             */
+            mcp_servers: components["schemas"]["McpChoice"][];
             /** Messages */
             messages: components["schemas"]["MessageInfo"][];
             model_defaults: components["schemas"]["ModelDefaults"];
@@ -8604,9 +8950,127 @@ export interface operations {
             };
         };
     };
-    engine_install_api_v1_claude_code_engines__engine__install_post: {
+    set_gemini_key_api_v1_claude_code_engines_gemini_api_key_put: {
         parameters: {
             query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApiKeyIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ok"];
+                };
+            };
+            /** @description 입력이 잘못됨 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 토큰이 없거나 허용되지 않은 Host */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 대상이 없음 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 지금은 할 수 없음 (실행 중 등) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    delete_gemini_key_api_v1_claude_code_engines_gemini_api_key_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ok"];
+                };
+            };
+            /** @description 입력이 잘못됨 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 토큰이 없거나 허용되지 않은 Host */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 대상이 없음 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 지금은 할 수 없음 (실행 중 등) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    engine_install_api_v1_claude_code_engines__engine__install_post: {
+        parameters: {
+            query?: {
+                cli?: "" | "antigravity";
+            };
             header?: never;
             path: {
                 engine: "codex" | "gemini";
@@ -12017,6 +12481,244 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DirListing"];
+                };
+            };
+            /** @description 입력이 잘못됨 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 토큰이 없거나 허용되지 않은 Host */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 대상이 없음 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 지금은 할 수 없음 (실행 중 등) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    add_mcp_server_api_v1_mcp_servers_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["McpServerBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ok"];
+                };
+            };
+            /** @description 입력이 잘못됨 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 토큰이 없거나 허용되지 않은 Host */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 대상이 없음 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 지금은 할 수 없음 (실행 중 등) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    update_mcp_server_api_v1_mcp_servers__name__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["McpServerBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ok"];
+                };
+            };
+            /** @description 입력이 잘못됨 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 토큰이 없거나 허용되지 않은 Host */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 대상이 없음 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 지금은 할 수 없음 (실행 중 등) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    delete_mcp_server_api_v1_mcp_servers__name__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ok"];
+                };
+            };
+            /** @description 입력이 잘못됨 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 토큰이 없거나 허용되지 않은 Host */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 대상이 없음 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 지금은 할 수 없음 (실행 중 등) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    test_mcp_server_api_v1_mcp_servers__name__test_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["McpProbe"];
                 };
             };
             /** @description 입력이 잘못됨 */

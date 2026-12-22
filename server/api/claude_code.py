@@ -349,6 +349,14 @@ class EngineInfo(ApiModel):
     models: list[EngineModel] = Field(default_factory=list, description="고를 수 있는 모델 (Codex 는 CLI 가 알려 줌, Gemini 는 한 번 써 본 뒤)")
     login: EngineLogin = Field(default_factory=EngineLogin)
     install: EngineInstall = Field(default_factory=EngineInstall)
+    cli: str | None = Field(None, description="gemini 엔진이 쓰는 CLI: antigravity(agy acp) · gemini(gemini --acp)")
+    blocked: bool = Field(False, description="Google 이 개인 계정의 Gemini CLI 를 막은 것을 봤다 (다른 길: Antigravity · API 키)")
+    api_key: bool = Field(False, description="Gemini API 키가 저장돼 있다 (값은 돌려주지 않는다)")
+    antigravity: bool = Field(False, description="Antigravity CLI(agy)가 이 PC 에 있다")
+
+
+class ApiKeyIn(ApiModel):
+    key: str = Field(description="Gemini API 키 (Google AI Studio) — config/secrets.yaml 에만 저장하고 돌려주지 않는다")
 
 
 class CcStatus(ApiModel):
@@ -433,16 +441,39 @@ async def engine_login(engine: Literal["codex", "gemini"]) -> dict[str, Any]:
 
 
 @router.post("/engines/{engine}/install", response_model=EngineInstall,
-             summary="Codex · Gemini CLI 를 이 PC 에 설치 (Agent/runtime/<엔진>-cli 에 npm — 전역 설정은 그대로)")
-async def engine_install(engine: Literal["codex", "gemini"]) -> dict[str, Any]:
+             summary="Codex · Gemini CLI 를 이 PC 에 설치 (Agent/runtime/<엔진>-cli 에 npm — 전역 설정은 그대로). "
+                     "cli=antigravity 면 Google 의 Antigravity CLI(agy) — PATH · 별칭은 건드리지 않는다")
+async def engine_install(engine: Literal["codex", "gemini"], cli: Literal["", "antigravity"] = "") -> dict[str, Any]:
     from agent.claude_code import engines
 
     if accounts.load_access().offline:
         raise HTTPException(409, "폐쇄망 스위치가 켜져 있어 설치할 수 없습니다")
     try:
-        return await engines.installer.install(engine)
+        return await engines.installer.install(engine, cli)
     except engines.EngineError as e:
         raise HTTPException(e.status, e.message) from e
+
+
+@router.put("/engines/gemini/api-key", response_model=Ok, summary="Gemini API 키 저장 (개인 계정이 막혔을 때 · 값은 돌려주지 않음)")
+async def set_gemini_key(body: ApiKeyIn) -> dict[str, Any]:
+    from agent import connections
+    from agent.claude_code import engines
+
+    if not body.key.strip():
+        raise HTTPException(400, "키가 비어 있습니다")
+    connections.set_secret("GEMINI_API_KEY", body.key.strip())
+    engines.status_cache.clear("gemini")
+    return {"ok": True}
+
+
+@router.delete("/engines/gemini/api-key", response_model=Ok, summary="Gemini API 키 지우기")
+async def delete_gemini_key() -> dict[str, Any]:
+    from agent import connections
+    from agent.claude_code import engines
+
+    connections.remove_secrets(["GEMINI_API_KEY"])
+    engines.status_cache.clear("gemini")
+    return {"ok": True}
 
 
 @router.get("/settings", response_model=CcSettings, summary="Claude Code 탭 설정")

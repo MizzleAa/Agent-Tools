@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException
 
-from agent import history, prompt_preview, prompts
+from agent import history, mcp, prompt_preview, prompts
 from agent.profiles import Profile, profile_path
 from agent.tools import REGISTRY
 from server import deps
@@ -20,7 +20,7 @@ def _check(p: Profile) -> None:
         profile_path(p.name)
     except ValueError as e:
         raise bad_request(e)
-    unknown = [t for t in p.tools if t not in REGISTRY]
+    unknown = [t for t in p.tools if t not in REGISTRY and not mcp.is_ref(t)]   # mcp__<서버>: MCP 서버 도구 (실행할 때 붙인다)
     if unknown:
         raise HTTPException(400, f"없는 도구: {', '.join(unknown)}")
     if not p.system_prompt.strip():

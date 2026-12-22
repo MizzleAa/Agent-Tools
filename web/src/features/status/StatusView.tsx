@@ -1,10 +1,11 @@
-// 상태 · 연결: 모델 서버, 모델, GPU, 작업 폴더·한도, 사내 API, 사내 사이트, 읽기 허용 내부 주소
+// 상태 · 연결: 모델 서버, 모델, GPU, 작업 폴더·한도, 사내 API, MCP 서버, 사내 사이트, 읽기 허용 내부 주소
 import { api } from '@/api';
 import { useApp } from '@/state/AppState';
 import { useTitle } from '@/state/title';
 import { Badge, Chip } from '@/ui/form';
 import { RUNTIME } from '@/lib/labels';
 import { ApiCard, HostsCard, SharesCard, SitesCard } from './ConnectionCards';
+import { McpCard } from './McpCard';
 import { ModelsCard } from './ModelsCard';
 import { Card, KV, useAction } from './parts';
 
@@ -63,6 +64,7 @@ export function StatusView() {
               <div className="muted small" style={{ marginTop: 8 }}>설정 · 프롬프트 › 실행 파라미터에서 바꿀 수 있습니다.</div>
             </Card>
             <ApiCard apis={s.intranet.apis} />
+            <McpCard servers={s.intranet.mcp_servers ?? []} apis={s.intranet.apis} />
             <SitesCard sources={s.intranet.sources} />
             <HostsCard hosts={s.intranet.allowed_hosts} />
             <SharesCard />

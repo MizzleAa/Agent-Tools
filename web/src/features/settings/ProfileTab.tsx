@@ -125,6 +125,25 @@ export function ProfileTab({ entry }: { entry: Schemas['ProfileEntry'] }) {
               </label>
             );
           })}
+          {(data.mcp_servers ?? []).map((m) => {   // MCP 서버: 그 서버 도구 전부 (읽기 도구는 바로, 나머지는 승인)
+            const ref = `mcp__${m.name}`;
+            const on = draft.tools.includes(ref);
+            return (
+              <label key={ref} className={`tool-opt${on ? ' on' : ''}`} title={m.description || '이 MCP 서버의 도구 전부 (상태 · 연결 › MCP 서버)'}>
+                <input type="checkbox" checked={on} disabled={!on && full}
+                  onChange={(e) => set('tools', e.target.checked ? [...draft.tools, ref] : draft.tools.filter((x) => x !== ref))} />
+                <span className="tool-opt-name">MCP · {m.title || m.name}<span className="muted small">{ref}{m.enabled ? '' : ' (꺼짐)'}</span></span>
+                <span className="badge send">MCP</span>
+              </label>
+            );
+          })}
+          {draft.tools.filter((x) => x.startsWith('mcp__') && !(data.mcp_servers ?? []).some((m) => x === `mcp__${m.name}`)).map((ref) => (
+            <label key={ref} className="tool-opt on" title="등록되지 않은 MCP 서버이거나 도구 하나만 고른 항목">
+              <input type="checkbox" checked onChange={() => set('tools', draft.tools.filter((x) => x !== ref))} />
+              <span className="tool-opt-name">MCP<span className="muted small">{ref}</span></span>
+              <span className="badge send">MCP</span>
+            </label>
+          ))}
         </div>
       </Section>
 

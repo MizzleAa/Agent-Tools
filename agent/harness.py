@@ -495,16 +495,34 @@ def all_role_names(scopes: list[str] | None = None) -> list[str]:
     return sorted({n for sc in scopes or [""] for n in role_names(sc)})
 
 
+def mcp_names(scopes: list[str] | None = None) -> list[str]:
+    """붙는 하네스들의 AGENT.md 머리말 'mcp: [서버, …]' — 그 하네스를 쓰는 실행에 붙일 MCP 서버 (agent/mcp.py). 겹치면 한 번."""
+    out: list[str] = []
+    for sc in scopes or [""]:
+        f = root(sc) / AGENT_MD
+        if not f.is_file():
+            continue
+        meta = split_front(f.read_text(encoding="utf-8", errors="replace"))[0]
+        raw = meta.get("mcp") or meta.get("mcp_servers") or []
+        items = re.split(r"[,\s]+", raw) if isinstance(raw, str) else raw if isinstance(raw, list) else []
+        for name in (str(x).strip() for x in items):
+            if name and name not in out:
+                out.append(name)
+    return out
+
+
 def tools_from(meta_tools: Any) -> tuple[list[str], list[str]]:
-    """머리말의 tools (목록 또는 'Read, Grep' 같은 쉼표 글) → (이 에이전트 도구, 모르는 이름)."""
+    """머리말의 tools (목록 또는 'Read, Grep' 같은 쉼표 글) → (이 에이전트 도구, 모르는 이름).
+    'mcp__<서버>' · 'mcp__<서버>__<도구>' 는 MCP 서버 도구로 그대로 둔다 (실행할 때 붙인다 — agent/mcp.py)."""
+    from agent import mcp
     from agent.tools import REGISTRY
     items = meta_tools if isinstance(meta_tools, list) else re.split(r"[,\s]+", str(meta_tools or ""))
     out, unknown = [], []
     for raw in (str(x).strip() for x in items):
         if not raw:
             continue
-        name = raw if raw in REGISTRY else TOOL_ALIASES.get(raw.lower(), raw)
-        if name in REGISTRY:
+        name = raw if raw in REGISTRY or mcp.is_ref(raw) else TOOL_ALIASES.get(raw.lower(), raw)
+        if name in REGISTRY or mcp.is_ref(name):
             if name not in out:
                 out.append(name)
         else:

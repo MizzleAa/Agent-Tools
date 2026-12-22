@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 import yaml
 
 from agent import config
-from agent.config import ApiEndpoint, Auth, IntranetSource, Settings
+from agent.config import ApiEndpoint, Auth, IntranetSource, McpServer, Settings
 
 # 수집할 때 절대 따라가면 안 되는 링크 (로그아웃·편집·삭제). 사용자가 나중에 connections.yaml 에서 고칠 수 있다.
 DEFAULT_EXCLUDES = ["logout", "logoff", "signout", "action=edit", "action=delete", "/delete", "/edit"]
@@ -242,6 +242,82 @@ def set_api_write(name: str, allow: bool) -> list[str]:
     item["allow_methods"] = ["GET", "POST", "PUT", "PATCH", "DELETE"] if allow else ["GET"]
     _write(data)
     return item["allow_methods"]
+
+
+# ───────────────────────── MCP 서버 (에이전트가 도구를 빌려 쓰는 서버 — agent/mcp.py)
+
+_ENV_KEY = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")
+_HEADER_KEY = re.compile(r"^[A-Za-z0-9-]{1,60}$")
+MCP_FIELDS = ("title", "description", "transport", "command", "args", "cwd", "env", "url", "headers", "api", "enabled",
+              "timeout", "read_tools")
+
+
+def _mcp_check(settings: Settings, srv: McpServer) -> McpServer:
+    from agent import mcp
+    if not mcp.SERVER_NAME.match(srv.name):
+        raise ValueError("MCP 서버 이름은 영어 소문자·숫자·- 로 32자 이하 (밑줄 두 개 __ 는 안 됨, 예: dldata)")
+    if srv.transport == "http":
+        p = urlsplit(srv.url.strip())
+        if p.scheme not in ("http", "https") or not p.hostname:
+            raise ValueError(f"MCP 서버 주소는 http:// 또는 https:// 로 시작해야 합니다: {srv.url}")
+    elif not srv.command.strip():
+        raise ValueError("띄울 프로그램(command)을 적어 주세요 (파이썬 서버면 python)")
+    if srv.api and srv.api not in {a.name for a in settings.apis}:
+        raise ValueError(f"등록되지 않은 사내 API 입니다: {srv.api}")
+    if bad := [k for k in srv.env if not _ENV_KEY.match(k)]:
+        raise ValueError(f"환경변수 이름이 올바르지 않습니다: {', '.join(bad)}")
+    if bad := [k for k in srv.headers if not _HEADER_KEY.match(k)]:
+        raise ValueError(f"헤더 이름이 올바르지 않습니다: {', '.join(bad)}")
+    if not 5 <= srv.timeout <= 3600:
+        raise ValueError("도구 시간 제한은 5~3600초")
+    srv.args = [a for a in (x.strip() for x in srv.args) if a]
+    srv.read_tools = [a for a in (x.strip() for x in srv.read_tools) if a]
+    return srv
+
+
+def _mcp_item(srv: McpServer) -> dict:
+    return srv.model_dump(exclude_defaults=True) | {"name": srv.name}
+
+
+def add_mcp_server(settings: Settings, data: dict) -> McpServer:
+    """MCP 서버를 등록한다 (관리자). 띄우는 일은 쓰는 실행이 처음 부를 때 한다 (agent/mcp.py)."""
+    srv = _mcp_check(settings, McpServer.model_validate(data))
+    if srv.name in {m.name for m in settings.mcp_servers}:
+        raise ValueError(f"같은 이름의 MCP 서버가 이미 있습니다: {srv.name}")
+    raw = _read()
+    raw.setdefault("mcp_servers", []).append(_mcp_item(srv))
+    _write(raw)
+    srv.managed = True
+    settings.mcp_servers.append(srv)
+    return srv
+
+
+def update_mcp_server(settings: Settings, name: str, data: dict) -> McpServer:
+    """고친다 (이름은 그대로). 떠 있는 연결은 닫아서 다음 호출부터 새 설정으로 띄운다."""
+    from agent import mcp
+    raw = _read()
+    item = next((x for x in raw.get("mcp_servers") or [] if x.get("name") == name), None)
+    if item is None:
+        raise ValueError(f"'{name}' 은 화면에서 등록한 MCP 서버가 아닙니다 (settings.yaml 에 있다면 거기서 고치세요)")
+    merged = {**item, **{k: v for k, v in data.items() if k in MCP_FIELDS}, "name": name}
+    srv = _mcp_check(settings, McpServer.model_validate(merged))
+    raw["mcp_servers"] = [_mcp_item(srv) if x.get("name") == name else x for x in raw["mcp_servers"]]
+    _write(raw)
+    srv.managed = True
+    settings.mcp_servers = [srv if m.name == name else m for m in settings.mcp_servers]
+    mcp.hub.close(name)
+    return srv
+
+
+def remove_mcp_server(name: str) -> None:
+    from agent import mcp
+    raw = _read()
+    items = raw.get("mcp_servers") or []
+    if not any(x.get("name") == name for x in items):
+        raise ValueError(f"'{name}' 은 화면에서 등록한 MCP 서버가 아닙니다 (settings.yaml 에 있다면 거기서 지우세요)")
+    raw["mcp_servers"] = [x for x in items if x.get("name") != name]
+    _write(raw)
+    mcp.hub.close(name)
 
 
 def _check_rule(rule: str) -> None:

@@ -7,7 +7,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import Field
 
-from agent import apiauth, connections, crawler, openapi
+from agent import apiauth, connections, crawler, mcp, openapi
 from agent.tools import ToolError
 from agent.tools.web import check_url
 from agent.index import DocIndex
@@ -89,6 +89,38 @@ class ApiCredentials(ApiModel):
 class LoginCheck(ApiModel):
     ok: bool
     message: str
+
+
+class McpServerBody(ApiModel):
+    """MCP 서버 등록 · 고치기. 비밀 값은 env · headers 에 '${secret:이름}' 으로 쓰고 값은 '토큰 저장'(secrets)에 넣는다."""
+    name: str = Field(default="", description="도구 이름 앞부분 (mcp__<이름>__<도구>) — 영어 소문자·숫자·-")
+    title: str = ""
+    description: str = ""
+    transport: Literal["stdio", "http"] = "stdio"
+    command: str = Field(default="", description="stdio: 띄울 프로그램 ('python' 이면 에이전트의 파이썬)")
+    args: list[str] = []
+    cwd: str = ""
+    env: dict[str, str] = {}
+    url: str = Field(default="", description="http: 서버 주소 (Streamable HTTP, 예 http://서버:8000/mcp)")
+    headers: dict[str, str] = {}
+    api: str = Field(default="", description="주소·계정을 API_* 환경변수로 넘길 등록된 사내 API 이름 (선택)")
+    enabled: bool = True
+    timeout: float = 600
+    read_tools: list[str] = []
+
+
+class McpToolInfo(ApiModel):
+    name: str
+    description: str
+    read: bool = Field(description="참이면 읽기(바로 실행), 거짓이면 실행 전에 승인")
+
+
+class McpProbe(ApiModel):
+    ok: bool
+    error: str = ""
+    server: str = Field(default="", description="서버가 알려 준 이름 · 판")
+    instructions: str = ""
+    tools: list[McpToolInfo] = []
 
 
 # ───────────────────────── 사내 사이트 (수집 → search_intranet)
@@ -209,6 +241,47 @@ def set_write_access(name: str, body: WriteAccess) -> Methods:
         return Methods(allow_methods=connections.set_api_write(name, body.allow))
     except ValueError as e:
         raise HTTPException(400, str(e))
+
+
+# ───────────────────────── MCP 서버 (에이전트가 도구를 빌려 쓰는 서버 — agent/mcp.py)
+
+@router.post("/mcp-servers", response_model=Ok, status_code=201, summary="MCP 서버 등록")
+def add_mcp_server(body: McpServerBody) -> Ok:
+    try:
+        connections.add_mcp_server(deps.load_settings(), body.model_dump())
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return Ok()
+
+
+@router.put("/mcp-servers/{name}", response_model=Ok, summary="MCP 서버 고치기 (떠 있던 연결은 닫고 다음 호출에 새로 띄운다)")
+def update_mcp_server(name: str, body: McpServerBody) -> Ok:
+    try:
+        connections.update_mcp_server(deps.load_settings(), name, body.model_dump(exclude={"name"}))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return Ok()
+
+
+@router.delete("/mcp-servers/{name}", response_model=Ok, summary="MCP 서버 지우기")
+def delete_mcp_server(name: str) -> Ok:
+    try:
+        connections.remove_mcp_server(name)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return Ok()
+
+
+@router.post("/mcp-servers/{name}/test", response_model=McpProbe, summary="MCP 서버 연결 시험 (띄워서 도구 목록을 받아 본다)")
+def test_mcp_server(name: str) -> McpProbe:
+    try:
+        r = mcp.probe(deps.load_settings(), name)
+    except ValueError as e:
+        raise HTTPException(404, str(e))
+    server = r.get("server") or {}
+    return McpProbe(ok=r["ok"], error=r["error"], instructions=r["instructions"],
+                    server=" ".join(x for x in (server.get("name"), server.get("version")) if x),
+                    tools=[McpToolInfo(**x) for x in r["tools"]])
 
 
 # ───────────────────────── 읽기 허용 내부 주소 (fetch_url)

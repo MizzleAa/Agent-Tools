@@ -518,6 +518,20 @@
         "title": "ApiInfo",
         "type": "object"
       },
+      "ApiKeyIn": {
+        "properties": {
+          "key": {
+            "description": "Gemini API 키 (Google AI Studio) — config/secrets.yaml 에만 저장하고 돌려주지 않는다",
+            "title": "Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "title": "ApiKeyIn",
+        "type": "object"
+      },
       "ApprovalDecision": {
         "properties": {
           "approved": {
@@ -2154,6 +2168,36 @@
             ],
             "title": "Account"
           },
+          "antigravity": {
+            "default": false,
+            "description": "Antigravity CLI(agy)가 이 PC 에 있다",
+            "title": "Antigravity",
+            "type": "boolean"
+          },
+          "api_key": {
+            "default": false,
+            "description": "Gemini API 키가 저장돼 있다 (값은 돌려주지 않는다)",
+            "title": "Api Key",
+            "type": "boolean"
+          },
+          "blocked": {
+            "default": false,
+            "description": "Google 이 개인 계정의 Gemini CLI 를 막은 것을 봤다 (다른 길: Antigravity · API 키)",
+            "title": "Blocked",
+            "type": "boolean"
+          },
+          "cli": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "gemini 엔진이 쓰는 CLI: antigravity(agy acp) · gemini(gemini --acp)",
+            "title": "Cli"
+          },
           "engine": {
             "enum": [
               "claude",
@@ -2259,7 +2303,11 @@
           "account",
           "models",
           "login",
-          "install"
+          "install",
+          "cli",
+          "blocked",
+          "api_key",
+          "antigravity"
         ],
         "title": "EngineInfo",
         "type": "object"
@@ -3290,6 +3338,15 @@
             "title": "Kind",
             "type": "string"
           },
+          "mcp": {
+            "default": [],
+            "description": "이 하네스를 쓰는 실행에 붙는 MCP 서버 (AGENT.md 머리말 mcp:)",
+            "items": {
+              "type": "string"
+            },
+            "title": "Mcp",
+            "type": "array"
+          },
           "roles": {
             "description": "이 하네스의 용도 — 워크플로 노드에서 이 하네스를 고르면 용도 목록에 더해진다",
             "items": {
@@ -3308,7 +3365,8 @@
           "title",
           "kind",
           "companies",
-          "roles"
+          "roles",
+          "mcp"
         ],
         "title": "HarnessInfo",
         "type": "object"
@@ -3734,6 +3792,14 @@
             "title": "Apis",
             "type": "array"
           },
+          "mcp_servers": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/McpServerInfo"
+            },
+            "title": "Mcp Servers",
+            "type": "array"
+          },
           "sources": {
             "items": {
               "$ref": "#/components/schemas/SourceInfo"
@@ -3745,7 +3811,8 @@
         "required": [
           "sources",
           "apis",
-          "allowed_hosts"
+          "allowed_hosts",
+          "mcp_servers"
         ],
         "title": "IntranetInfo",
         "type": "object"
@@ -4033,6 +4100,331 @@
           "seconds"
         ],
         "title": "LoginState",
+        "type": "object"
+      },
+      "McpChoice": {
+        "description": "용도의 도구로 고를 수 있는 MCP 서버 — 용도 tools 에 'mcp__<name>' 으로 넣으면 그 서버 도구 전부가 붙는다.",
+        "properties": {
+          "description": {
+            "default": "",
+            "title": "Description",
+            "type": "string"
+          },
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "title": {
+            "default": "",
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "title",
+          "description",
+          "enabled"
+        ],
+        "title": "McpChoice",
+        "type": "object"
+      },
+      "McpProbe": {
+        "properties": {
+          "error": {
+            "default": "",
+            "title": "Error",
+            "type": "string"
+          },
+          "instructions": {
+            "default": "",
+            "title": "Instructions",
+            "type": "string"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "server": {
+            "default": "",
+            "description": "서버가 알려 준 이름 · 판",
+            "title": "Server",
+            "type": "string"
+          },
+          "tools": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/McpToolInfo"
+            },
+            "title": "Tools",
+            "type": "array"
+          }
+        },
+        "required": [
+          "ok",
+          "error",
+          "server",
+          "instructions",
+          "tools"
+        ],
+        "title": "McpProbe",
+        "type": "object"
+      },
+      "McpServerBody": {
+        "description": "MCP 서버 등록 · 고치기. 비밀 값은 env · headers 에 '${secret:이름}' 으로 쓰고 값은 '토큰 저장'(secrets)에 넣는다.",
+        "properties": {
+          "api": {
+            "default": "",
+            "description": "주소·계정을 API_* 환경변수로 넘길 등록된 사내 API 이름 (선택)",
+            "title": "Api",
+            "type": "string"
+          },
+          "args": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Args",
+            "type": "array"
+          },
+          "command": {
+            "default": "",
+            "description": "stdio: 띄울 프로그램 ('python' 이면 에이전트의 파이썬)",
+            "title": "Command",
+            "type": "string"
+          },
+          "cwd": {
+            "default": "",
+            "title": "Cwd",
+            "type": "string"
+          },
+          "description": {
+            "default": "",
+            "title": "Description",
+            "type": "string"
+          },
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "env": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "title": "Env",
+            "type": "object"
+          },
+          "headers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "title": "Headers",
+            "type": "object"
+          },
+          "name": {
+            "default": "",
+            "description": "도구 이름 앞부분 (mcp__<이름>__<도구>) — 영어 소문자·숫자·-",
+            "title": "Name",
+            "type": "string"
+          },
+          "read_tools": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Read Tools",
+            "type": "array"
+          },
+          "timeout": {
+            "default": 600,
+            "title": "Timeout",
+            "type": "number"
+          },
+          "title": {
+            "default": "",
+            "title": "Title",
+            "type": "string"
+          },
+          "transport": {
+            "default": "stdio",
+            "enum": [
+              "stdio",
+              "http"
+            ],
+            "title": "Transport",
+            "type": "string"
+          },
+          "url": {
+            "default": "",
+            "description": "http: 서버 주소 (Streamable HTTP, 예 http://서버:8000/mcp)",
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "title": "McpServerBody",
+        "type": "object"
+      },
+      "McpServerInfo": {
+        "properties": {
+          "api": {
+            "default": "",
+            "title": "Api",
+            "type": "string"
+          },
+          "args": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Args",
+            "type": "array"
+          },
+          "command": {
+            "default": "",
+            "title": "Command",
+            "type": "string"
+          },
+          "connected": {
+            "default": false,
+            "description": "지금 연결이 떠 있는지 (처음 쓸 때 띄운다)",
+            "title": "Connected",
+            "type": "boolean"
+          },
+          "cwd": {
+            "default": "",
+            "title": "Cwd",
+            "type": "string"
+          },
+          "description": {
+            "default": "",
+            "title": "Description",
+            "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "env": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "description": "관리자에게만 (비밀 값은 '${secret:이름}' 으로 적혀 있다)",
+            "title": "Env",
+            "type": "object"
+          },
+          "headers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "description": "관리자에게만",
+            "title": "Headers",
+            "type": "object"
+          },
+          "managed": {
+            "title": "Managed",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "read_tools": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Read Tools",
+            "type": "array"
+          },
+          "timeout": {
+            "title": "Timeout",
+            "type": "number"
+          },
+          "title": {
+            "default": "",
+            "title": "Title",
+            "type": "string"
+          },
+          "tools": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "떠 있으면 도구 수",
+            "title": "Tools"
+          },
+          "transport": {
+            "enum": [
+              "stdio",
+              "http"
+            ],
+            "title": "Transport",
+            "type": "string"
+          },
+          "url": {
+            "default": "",
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "title",
+          "description",
+          "transport",
+          "command",
+          "args",
+          "cwd",
+          "env",
+          "url",
+          "headers",
+          "api",
+          "enabled",
+          "timeout",
+          "read_tools",
+          "managed",
+          "connected",
+          "tools"
+        ],
+        "title": "McpServerInfo",
+        "type": "object"
+      },
+      "McpToolInfo": {
+        "properties": {
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "read": {
+            "description": "참이면 읽기(바로 실행), 거짓이면 실행 전에 승인",
+            "title": "Read",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "description",
+          "read"
+        ],
+        "title": "McpToolInfo",
         "type": "object"
       },
       "MessageInfo": {
@@ -7764,6 +8156,14 @@
             "title": "Max Tools",
             "type": "integer"
           },
+          "mcp_servers": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/McpChoice"
+            },
+            "title": "Mcp Servers",
+            "type": "array"
+          },
           "messages": {
             "items": {
               "$ref": "#/components/schemas/MessageInfo"
@@ -7843,7 +8243,8 @@
           "model_defaults",
           "max_tools",
           "max_nodes",
-          "context_length"
+          "context_length",
+          "mcp_servers"
         ],
         "title": "SettingsBundle",
         "type": "object"
@@ -12328,6 +12729,136 @@
         ]
       }
     },
+    "/api/v1/claude-code/engines/gemini/api-key": {
+      "delete": {
+        "operationId": "delete_gemini_key_api_v1_claude_code_engines_gemini_api_key_delete",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "입력이 잘못됨"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "토큰이 없거나 허용되지 않은 Host"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "대상이 없음"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "지금은 할 수 없음 (실행 중 등)"
+          }
+        },
+        "summary": "Gemini API 키 지우기",
+        "tags": [
+          "claude-code"
+        ]
+      },
+      "put": {
+        "operationId": "set_gemini_key_api_v1_claude_code_engines_gemini_api_key_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApiKeyIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "입력이 잘못됨"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "토큰이 없거나 허용되지 않은 Host"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "대상이 없음"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "지금은 할 수 없음 (실행 중 등)"
+          }
+        },
+        "summary": "Gemini API 키 저장 (개인 계정이 막혔을 때 · 값은 돌려주지 않음)",
+        "tags": [
+          "claude-code"
+        ]
+      }
+    },
     "/api/v1/claude-code/engines/{engine}/install": {
       "post": {
         "operationId": "engine_install_api_v1_claude_code_engines__engine__install_post",
@@ -12342,6 +12873,20 @@
                 "gemini"
               ],
               "title": "Engine",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cli",
+            "required": false,
+            "schema": {
+              "default": "",
+              "enum": [
+                "",
+                "antigravity"
+              ],
+              "title": "Cli",
               "type": "string"
             }
           }
@@ -12398,7 +12943,7 @@
             "description": "지금은 할 수 없음 (실행 중 등)"
           }
         },
-        "summary": "Codex · Gemini CLI 를 이 PC 에 설치 (Agent/runtime/<엔진>-cli 에 npm — 전역 설정은 그대로)",
+        "summary": "Codex · Gemini CLI 를 이 PC 에 설치 (Agent/runtime/<엔진>-cli 에 npm — 전역 설정은 그대로). cli=antigravity 면 Google 의 Antigravity CLI(agy) — PATH · 별칭은 건드리지 않는다",
         "tags": [
           "claude-code"
         ]
@@ -16775,6 +17320,301 @@
         "summary": "폴더 목록 (나눠 받기·정렬·이름 찾기)",
         "tags": [
           "locations"
+        ]
+      }
+    },
+    "/api/v1/mcp-servers": {
+      "post": {
+        "operationId": "add_mcp_server_api_v1_mcp_servers_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/McpServerBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "입력이 잘못됨"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "토큰이 없거나 허용되지 않은 Host"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "대상이 없음"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "지금은 할 수 없음 (실행 중 등)"
+          }
+        },
+        "summary": "MCP 서버 등록",
+        "tags": [
+          "connections"
+        ]
+      }
+    },
+    "/api/v1/mcp-servers/{name}": {
+      "delete": {
+        "operationId": "delete_mcp_server_api_v1_mcp_servers__name__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "입력이 잘못됨"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "토큰이 없거나 허용되지 않은 Host"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "대상이 없음"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "지금은 할 수 없음 (실행 중 등)"
+          }
+        },
+        "summary": "MCP 서버 지우기",
+        "tags": [
+          "connections"
+        ]
+      },
+      "put": {
+        "operationId": "update_mcp_server_api_v1_mcp_servers__name__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/McpServerBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "입력이 잘못됨"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "토큰이 없거나 허용되지 않은 Host"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "대상이 없음"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "지금은 할 수 없음 (실행 중 등)"
+          }
+        },
+        "summary": "MCP 서버 고치기 (떠 있던 연결은 닫고 다음 호출에 새로 띄운다)",
+        "tags": [
+          "connections"
+        ]
+      }
+    },
+    "/api/v1/mcp-servers/{name}/test": {
+      "post": {
+        "operationId": "test_mcp_server_api_v1_mcp_servers__name__test_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpProbe"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "입력이 잘못됨"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "토큰이 없거나 허용되지 않은 Host"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "대상이 없음"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "지금은 할 수 없음 (실행 중 등)"
+          }
+        },
+        "summary": "MCP 서버 연결 시험 (띄워서 도구 목록을 받아 본다)",
+        "tags": [
+          "connections"
         ]
       }
     },

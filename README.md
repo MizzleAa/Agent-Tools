@@ -59,6 +59,7 @@ agent/prompt_defaults/    프롬프트·프로필 기본값 (원본)    docs/프
 agent/workflow.py         워크플로 (노드를 차례로 실행)    config/workflows/     워크플로 정의
 agent/loop.py             ★ 에이전트 루프 (이벤트를 yield)  agent/llm.py          OpenAI 호환 클라이언트
 agent/tools/              @tool 함수 = 도구                agent/safety.py       경로 샌드박스·승인 정책
+agent/mcp.py              MCP 클라이언트 (서버 도구를 빌려 씀) agent/harness.py      하네스 (지침·용도·자료·명령)
 agent/runtime.py          llama-server 실행/상태          agent/store.py        실행 기록 (SQLite)
 server/app.py             관리 서버: API + 화면 내보내기  server/api/           API 라우터 (자원별)
 server/deps.py            서버 공유 상태 (실행·기록·모델)  web/                  화면 (React + TypeScript + Vite)
@@ -397,6 +398,39 @@ harness/
   ③ 기본 요청 `/init` (폴더 지침 파일 만들기) · `/review` (검토) — 로컬·API · Codex ④ CLI 명령 — Claude Code(SDK `get_server_info`) · Gemini(ACP
   `available_commands_update`)가 알려 준 것, 그대로 CLI 로 보냄 (`GET /api/v1/claude-code/commands` — 엔진별 마지막 목록을 남겨 새 대화에도). 이름이 겹치면 ①→②→③→④.
 
+## MCP 서버 (에이전트 = MCP 의 바깥쪽)
+
+MCP(Model Context Protocol) 서버가 내주는 도구를 에이전트가 빌려 쓴다 — 에이전트가 **MCP 클라이언트(바깥쪽)**, 사내 시스템을 도구로 감싼
+서버가 **안쪽**이다 (`agent/mcp.py`, 공식 `mcp` 파이썬 SDK).
+
+```
+MCP 서버 (안쪽: 사내 시스템 → 도구)  ── 도구 목록 · 호출 ──  에이전트 (바깥쪽)  ── 모델 (로컬 · API · CLI)
+```
+- **등록**: 상태 · 연결 › **MCP 서버** 카드의 `＋ MCP 서버 추가` (관리자) → `config/connections.yaml` 의 `mcp_servers`.
+  `stdio` = 이 PC 에서 띄울 프로그램과 인자 (`python` 이면 에이전트의 파이썬), `HTTP` = 이미 떠 있는 서버 주소 (Streamable HTTP).
+  - **사내 API 이어 두기**: 등록된 사내 API 를 고르면 그 주소·계정을 서버 프로세스에 `API_BASE_URL` · `API_LOGIN_URL` · `API_USERNAME` ·
+    `API_PASSWORD` (토큰이면 `API_TOKEN` · `API_AUTH_HEADER` · `API_AUTH_PREFIX`) 환경변수로 넘긴다 — 계정은 '사내 API' 인증 칸 그대로
+    (로그인 모드면 그 사람의 계정).
+  - 비밀 값은 환경변수 · 헤더에 `${secret:이름}` 으로 쓴다 (값은 `config/secrets.yaml`). 모델 · 채팅 · 기록에는 나가지 않고, 도구 결과에
+    섞여 오면 `***` 로 가린다.
+  - `연결 시험`: 서버를 띄워 도구 목록 · 읽기/승인 구분 · 서버 안내를 보여 준다.
+- **실행에 붙이기**: 용도의 도구에 `mcp__<서버>` (그 서버 도구 전부 — 설정 › 용도 › 도구에서 체크) 또는 `mcp__<서버>__<도구>` (하나),
+  하네스 `AGENT.md` 머리말의 `mcp: [<서버>]` (그 하네스를 고른 실행 전부). 도구 이름은 `mcp__<서버>__<도구>` (Claude Code 와 같다).
+  서버가 준 안내(instructions)는 시스템 지침에 들어가고, 연결하지 못한 서버는 실행 화면에 알림으로 남기고 그 도구 없이 진행한다.
+- **승인**: 서버가 `readOnlyHint` 로 읽기라고 알린 도구(와 '읽기로 칠 도구')만 바로 실행하고, 나머지는 실행 전에 승인 창
+  (사용자가 "조회만" 이라고 하면 바꾸는 도구는 숨긴다).
+- **연결**: 서버마다 프로세스(또는 HTTP 세션) 하나를 백그라운드에서 유지하고 여러 실행이 같이 쓴다. 15분 안 쓰면 닫고, 죽은 서버는 다음
+  호출에서 다시 띄운다 (읽기 도구는 한 번 더 보내고, 바꾸는 도구는 다시 보내지 않는다). 도구 시간 제한은 서버마다 (기본 600초),
+  서버의 stderr 는 `data/logs/mcp-<서버>.log`.
+- **CLI 에도 같은 서버**: 용도 · 하네스가 부른 MCP 서버를 Claude Code (`mcp_servers`, 읽기 도구는 묻지 않음) · Codex (`config` 의
+  `mcp_servers.*`) · Gemini/Antigravity (ACP `session/new` 의 `mcpServers`) 에도 넘긴다.
+- **예 — 사내 데이터 관리 시스템**: MCP 서버(회사 시스템이라 공개 저장소 밖에 따로 둔다)가 `count_images` (기간 · 상태별 개수) ·
+  `create_dataset` · `add_images_to_dataset` … 를 내주고, 프로젝트 하네스(`harnesses/<프로젝트>/`)가 절차를 정한다 — 개수 먼저 →
+  0장이면 만들지 않음 → 이름 규칙 → 만들기 · 붙이기(승인) → 최종 수 확인 → 보고. 사용자는 대화 화면에서 하네스 · 용도를 고르고
+  "12월 17~18일에 들어온 데이터로 데이터셋 만들어줘" 라고만 하면 된다 (`/데이터셋 12월 17~18일` 같은 하네스 명령으로도).
+- 시험: `tests/test_mcp.py` · `tests/test_mcp_api.py` (가짜 MCP 서버 `tests/fake_mcp_server.py` — stdio · HTTP),
+  CLI 쪽은 `tests/test_cli_engines.py`.
+
 ## 외부 AI 모델 · 로그인 사용 (고객사가 이 서버에 접속)
 
 두 가지를 각각 켜고 끈다. 새로 설치하면 **로그인 먼저 + 로컬 모델**이다 — 처음 들어오면 '첫 관리자 만들기'(서버 PC 에서만),
@@ -463,6 +497,12 @@ harness/
   승인: 명령 실행 · 파일 수정마다 같은 승인 패널 (Codex 는 `untrusted` 정책 — Windows 에서는 Codex 샌드박스가 강제되지 않아 승인 창이 안전장치다).
   승인 방식 '편집 자동' = 파일 수정만 자동 허용, '계획' = Codex 는 실행·수정을 거절하고 읽기만, Gemini 는 계획 모드. Gemini 는 추론 강도를 받지 않는다.
   화면 기록은 이 서버 DB(`engine_messages`)에 남고, 그 CLI 의 기록은 재개(같은 대화 이어 하기)에만 쓴다. 코드 `agent/claude_code/engines.py`.
+- **Gemini (2026-06-18 이후)**: Google 이 개인 Google 계정(무료 · AI Pro · Ultra)으로 Gemini CLI 를 쓰는 것을 막았다
+  (`This client is no longer supported for Gemini Code Assist for individuals`). 이 오류를 알아채면 CLI 탭에 **'개인 계정 막힘'** 과 길을 보여 준다:
+  ① **Antigravity CLI** (Google 의 후속 CLI, 같은 Google 계정) — `Antigravity CLI 설치` (Google 의 설치 스크립트, `%LOCALAPPDATA%\agy`,
+  PATH · 별칭은 그대로) 뒤 `로그인`. 설치돼 있으면 ⌘ Gemini 대화는 `agy acp` 로 돈다 (같은 ACP 드라이버, 하네스 폴더는 `--add-dir`)
+  ② **Gemini API 키** (Google AI Studio, 유료) — CLI 탭에 넣으면 `GEMINI_API_KEY` 로 (값은 `config/secrets.yaml` 에만) ③ 회사 Gemini Code Assist
+  Standard · Enterprise 계정.
 
 - **연결**: 관리 › 외부 AI 모델 › **CLI · Claude Code (이 PC)** 탭. 따로 연결할 것은 없다 — `claude.exe` 를 자동으로 찾는다
   (PATH → `~\.local\bin` → VS Code/Cursor 확장 → SDK 내장 순, 경로 직접 지정 가능). 로그인이 안 됐으면 이 PC 터미널에서 `claude` 를 한 번 실행.
@@ -530,6 +570,7 @@ GitHub Actions (`.github/workflows/`). 모델 · llama.cpp · 진짜 CLI 없이 
 - [x] 7 문서 Q&A (sqlite-vec + FTS5, Qwen3-Embedding) — `docs` 용도 · `index_documents` · `search_documents`
 - [x] 8 프로필 편집 화면 — 설정 · 프롬프트 › 용도 (도구 · 파라미터 · 미리보기 · 변경 기록)
 - [x] 9 예약 실행 — 대화 화면 `/예약 <요청>` · 사이드바 '예약' · `/api/v1/schedules`
+- [x] 11 MCP 클라이언트 — 에이전트가 MCP 의 바깥쪽: MCP 서버 등록 · 연결 시험 화면, 용도 · 하네스로 붙이기, 승인, CLI 에도 같은 서버
 - [x] 10 더 큰 모델 (MoE: `qwen3.6-35b-a3b`, `--n-cpu-moe`) + eval 15개 — 검색 · JSON · 로그 · 설정 비교 · CSV · 버그 고치기 · 스크립트 · 표 · 문서 Q&A
   - 기준 점수 (2026-11-14, `qwen3.5-9b`): **13/15**. 못 한 것 `fix_bug` · `write_script` — `coder` 용도가 작은 요청에도 개발 규격대로
     프로젝트 구조(pyproject · venv · tests)를 만들다 스텝 한도(50)에 걸린다 → 작은 요청에는 규격을 가볍게 적용하도록 용도 · 규격을 손볼 거리.

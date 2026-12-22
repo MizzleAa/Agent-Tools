@@ -142,8 +142,8 @@ def approval_reason(tool: Tool, profile: Profile, tainted: bool) -> str | None:
         if profile.auto_approve_writes and not tainted:
             return None
         return "파일을 만들거나 수정합니다"
-    if tool.permission == "send":
-        return "사내 시스템의 데이터를 바꿀 수 있는 API 호출입니다 (주소와 내용을 확인하세요)"
+    if tool.permission == "send":   # MCP 서버 도구는 어느 서버 · 어느 도구인지 (agent/mcp.py)
+        return getattr(tool, "approval", "") or "사내 시스템의 데이터를 바꿀 수 있는 API 호출입니다 (주소와 내용을 확인하세요)"
     if tool.permission == "admin":
         return "에이전트가 접근할 수 있는 사내 범위를 넓히고 설정에 저장합니다 (주소를 확인하세요)"
     return "명령/코드를 실행합니다 (경로 제한이 적용되지 않으니 내용을 확인하세요)"

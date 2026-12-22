@@ -54,7 +54,7 @@ def _profile_name(name: str | None, scopes: list[str] | None = None) -> str:
 
 def build(profile: str | None, workdir: Path | None = None, settings: config.Settings | None = None,
           harness_id: str = "", engine: str = "claude") -> dict[str, Any]:
-    """{profile, harness, sections:[{id,title,text}], text, roles:[{name,description}], dirs} — text 가 Claude Code 에 덧붙는 글.
+    """{profile, harness, sections:[{id,title,text}], text, roles:[{name,description}], dirs, mcp:[서버 이름]} — text 가 Claude Code 에 덧붙는 글.
     harness_id: 고른 회사·프로젝트 하네스 (공통 + 그 하네스가 붙는다 — 로컬·API 와 같다)."""
     s = (settings or config.load_settings()).model_copy(deep=True)
     s.harness = harness_id if harness.usable(harness_id, s.audience) else ""
@@ -83,8 +83,10 @@ def build(profile: str | None, workdir: Path | None = None, settings: config.Set
     body = "\n\n".join(x["text"] if x["text"].lstrip().startswith("#") else f"## {x['title']}\n{x['text']}" for x in sections)
     label = f"용도: {name}" + (f" · 하네스: {t}" if (t := _title(s.harness)) else "")
     text = f"# 이 서버의 지침 ({label})\n{TOOL_NOTES.get(engine, TOOL_NOTE)}\n\n{body}" if sections else ""
+    from agent import mcp
+    servers = sorted({mcp.split_ref(r)[0] for r in agent._mcp_refs})   # 용도 · 하네스가 부른 MCP 서버 (값은 manager 가 붙일 때)
     return {"profile": name, "harness": s.harness, "sections": sections, "text": text, "roles": roles(scopes),
-            "dirs": [str(harness.root(sc)) for sc in scopes]}
+            "dirs": [str(harness.root(sc)) for sc in scopes], "mcp": servers}
 
 
 def _title(sid: str) -> str:

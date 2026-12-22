@@ -178,3 +178,114 @@ def test_gemini_slash_commands_and_first_message_command(cc, fake, tmp_path):  #
     assert second.startswith("<agent-server-instructions>") and "ABC-9" in second and second.endswith("파일 만들어")
     cc.post(f"{B}/sessions/{sid}/process/stop")
     assert cc.get(f"{B}/commands", params={"engine": "gemini"}).json()["source"] == "cache"
+
+
+def test_mcp_servers_reach_cli_engines(cc, fake, tmp_path, monkeypatch):  # noqa: F811
+    """하네스가 부른 MCP 서버를 CLI 대화에도 붙인다 — Gemini(ACP) 는 session/new 의 mcpServers, Codex 는 thread/start 의 config."""
+    import yaml
+    from agent import config, mcp
+    fake_mcp = Path(__file__).with_name("fake_mcp_server.py")
+    conn = tmp_path / "connections.yaml"
+    conn.write_text(yaml.safe_dump({"mcp_servers": [{"name": "fake", "command": "python", "args": [str(fake_mcp)],
+                                                     "env": {"MODE": "시험"}}]}, allow_unicode=True), encoding="utf-8")
+    monkeypatch.setattr(config, "CONNECTIONS_FILE", conn)
+    harness.create_scope("proj", "프로젝트", "project")
+    f = harness.root("proj") / "AGENT.md"
+    meta, body = harness.split_front(f.read_text(encoding="utf-8"))
+    f.write_text(harness.join_front({**meta, "mcp": ["fake", "ghost"]}, body), encoding="utf-8")
+    pid = project(cc, tmp_path / "p")
+    try:
+        sid = cc.post(f"{B}/projects/{pid}/sessions", json={"engine": "gemini", "profile": "coder", "harness": "proj"}).json()["id"]
+        assert cc.post(f"{B}/sessions/{sid}/process/start", json={"force": False}).status_code == 200
+        servers = fake("session/new")[0]["mcpServers"]
+        assert [s["name"] for s in servers] == ["fake"]                     # 등록 안 된 ghost 는 빠진다 (알림으로 알린다)
+        assert servers[0]["command"] == sys.executable and servers[0]["args"] == [str(fake_mcp)]
+        assert {"name": "MODE", "value": "시험"} in servers[0]["env"]
+        cc.post(f"{B}/sessions/{sid}/process/stop")
+        sid2 = cc.post(f"{B}/projects/{pid}/sessions", json={"engine": "codex", "profile": "coder", "harness": "proj"}).json()["id"]
+        assert cc.post(f"{B}/sessions/{sid2}/process/start", json={"force": False}).status_code == 200
+        cfg = fake("thread/start")[0]["config"]
+        assert cfg["mcp_servers.fake.command"] == sys.executable and cfg["mcp_servers.fake.env"]["MODE"] == "시험"
+        assert cfg["mcp_servers.fake.tool_timeout_sec"] == 600.0
+        cc.post(f"{B}/sessions/{sid2}/process/stop")
+    finally:
+        mcp.hub.close_all()
+
+
+# ───────────────────────── Google 이 개인 계정의 Gemini CLI 를 막음 (2026-06-18) → 안내 · API 키 · Antigravity CLI
+
+@pytest.fixture
+def blocked_home(tmp_path, monkeypatch):
+    from agent import config
+    monkeypatch.setattr(engines, "BLOCKED_MARK", tmp_path / "personal-blocked.json")
+    monkeypatch.setattr(config, "SECRETS_FILE", tmp_path / "secrets.yaml")   # 진짜 secrets.yaml 의 키를 읽지도 쓰지도 않게
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    engines.status_cache.clear()
+    yield tmp_path
+    engines.status_cache.clear()
+
+
+def gemini_info(c) -> dict:
+    return next(e for e in c.get(f"{B}/status", params={"refresh": "true"}).json()["engines"] if e["engine"] == "gemini")
+
+
+def test_gemini_personal_account_block_is_explained(cc, fake, blocked_home, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("FAKE_GEMINI_BLOCKED", "1")
+    assert gemini_info(cc)["logged_in"]                                  # 자격 증명 파일만 보면 '로그인됨'처럼 보인다
+    r = cc.post(f"{B}/engines/gemini/login").json()
+    assert r["state"] == "failed" and "2026년 6월 18일" in r["error"] and "Antigravity" in r["error"]
+    assert "no longer supported" in r["error"]                            # 원문도 함께
+    info = gemini_info(cc)
+    assert not info["logged_in"] and info["blocked"] and "Antigravity CLI 설치" in info["error"]
+    assert info["cli"] == "gemini" and not info["api_key"]
+    # 막힌 채로 대화를 시작하면 같은 안내로 거절한다 (브라우저 로그인을 기다리지 않는다)
+    pid = project(cc, blocked_home / "p")
+    sid = cc.post(f"{B}/projects/{pid}/sessions", json={"engine": "gemini"}).json()["id"]
+    res = cc.post(f"{B}/sessions/{sid}/process/start", json={"force": False})
+    assert res.status_code == 409 and "Antigravity" in res.text
+
+
+def test_gemini_api_key_path(cc, fake, blocked_home, monkeypatch):  # noqa: F811
+    engines.mark_blocked()
+    assert cc.put(f"{B}/engines/gemini/api-key", json={"key": "AIza-test-key-123"}).status_code == 200
+    assert "AIza-test-key-123" in (blocked_home / "secrets.yaml").read_text(encoding="utf-8")
+    info = gemini_info(cc)
+    assert info["logged_in"] and info["api_key"] and info["login_method"].startswith("API 키")
+    assert "AIza-test-key-123" not in json.dumps(info, ensure_ascii=False)   # 값은 돌려주지 않는다
+    pid = project(cc, blocked_home / "p")
+    sid = cc.post(f"{B}/projects/{pid}/sessions", json={"engine": "gemini"}).json()["id"]
+    assert cc.post(f"{B}/sessions/{sid}/process/start", json={"force": False}).status_code == 200
+    auth = fake("authenticate")[0]
+    assert auth["methodId"] == "gemini-api-key" and auth["key_in_env"]
+    cc.post(f"{B}/sessions/{sid}/process/stop")
+    assert cc.delete(f"{B}/engines/gemini/api-key").status_code == 200
+    assert not gemini_info(cc)["api_key"]
+
+
+def test_antigravity_cli_runs_same_driver(cc, fake, blocked_home, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(engines, "locate", lambda engine, override="": engines.EngineCli(
+        engine, True, [sys.executable, str(FAKE)], str(FAKE), "Antigravity CLI", "1.6.0", flavor="agy" if engine == "gemini" else ""))
+    engines.status_cache.clear()
+    info = gemini_info(cc)
+    assert info["cli"] == "antigravity" and info["logged_in"] and info["account"] == "tester@example.com"
+    pid = project(cc, blocked_home / "p")
+    sid = cc.post(f"{B}/projects/{pid}/sessions", json={"engine": "gemini", "profile": "coder"}).json()["id"]
+    assert cc.post(f"{B}/sessions/{sid}/process/start", json={"force": False}).status_code == 200
+    argv = fake("argv")[-1]
+    assert argv[0] == "acp" and "--add-dir" in argv and "--acp" not in argv       # agy acp · 하네스 폴더는 --add-dir
+    models = {m["id"] for m in gemini_info(cc)["models"]}
+    assert {"gemini-helium-high", "gemini-4-neon-medium"} <= models               # configOptions 의 model 고르기
+    cc.post(f"{B}/sessions/{sid}/process/stop")
+    # Google 로그인이 없으면 저장한 API 키로 한 번 더
+    monkeypatch.setenv("FAKE_AGY_NEED_AUTH", "1")
+    monkeypatch.setenv("GEMINI_API_KEY", "AIza-env-key")
+    assert cc.post(f"{B}/sessions/{sid}/process/start", json={"force": False}).status_code == 200
+    assert fake("authenticate")[-1]["methodId"] == "gemini-api-key"
+    cc.post(f"{B}/sessions/{sid}/process/stop")
+
+
+def test_blocked_text_detection():
+    assert engines.personal_blocked("Failed to sign in. Message: This client is no longer supported for Gemini Code Assist for individuals.")
+    assert engines.personal_blocked("error: UNSUPPORTED_CLIENT")
+    assert not engines.personal_blocked("network timeout")
+    assert engines.explain("network timeout") == "network timeout"

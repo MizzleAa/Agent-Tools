@@ -176,6 +176,31 @@ class Intranet(BaseModel):
     sources: list[IntranetSource] = Field(default_factory=list)
 
 
+class McpServer(BaseModel):
+    """에이전트가 도구를 빌려 쓰는 MCP 서버 (agent/mcp.py — 에이전트가 MCP 의 바깥쪽 = 클라이언트).
+
+    transport=stdio : 이 PC 에서 command + args 로 띄운다 (command 가 'python' 이면 에이전트의 파이썬).
+    transport=http  : 이미 떠 있는 서버의 주소(Streamable HTTP). headers 로 인증.
+    env · headers 의 값에 '${secret:이름}' 을 쓰면 config/secrets.yaml(·환경변수)의 값으로 바꿔 넘긴다 (모델은 못 본다).
+    api 에 등록된 사내 API 이름을 주면 그 API 의 주소·계정을 API_* 환경변수로 넘긴다 (계정은 '상태 · 연결'·'내 계정' 그대로).
+    """
+    name: str                         # 도구 이름 앞부분: mcp__<name>__<도구>
+    title: str = ""
+    description: str = ""
+    transport: Literal["stdio", "http"] = "stdio"
+    command: str = ""
+    args: list[str] = Field(default_factory=list)
+    cwd: str = ""
+    env: dict[str, str] = Field(default_factory=dict)
+    url: str = ""
+    headers: dict[str, str] = Field(default_factory=dict)
+    api: str = ""                     # 주소·계정을 넘길 등록된 사내 API 이름 (선택)
+    enabled: bool = True
+    timeout: float = 600              # 도구 한 번의 최대 시간(초) — 사내 서버가 느리면 늘린다
+    read_tools: list[str] = Field(default_factory=list)    # 서버가 읽기라고 알려 주지 않아도 읽기(자동 실행)로 칠 도구
+    managed: bool = Field(default=False, exclude=True)   # connections.yaml 출신 (화면에서 등록함)
+
+
 class Policy(BaseModel):
     """run_command 에 거는 규칙 (규격 '의존성·설치' 3장 — 프로젝트 로컬 설치만, 폐쇄망 전제)."""
     block_global_install: bool = True   # 시스템 전역 설치(venv 밖 pip, npm -g, dotnet tool -g, winget 등) 막기
@@ -205,6 +230,7 @@ class Settings(BaseModel):
     allowed_dirs: list[AllowedDir] = Field(default_factory=lambda: [AllowedDir(path="workspace", mode="rw")])
     web: Web = Field(default_factory=Web)
     apis: list[ApiEndpoint] = Field(default_factory=list)
+    mcp_servers: list[McpServer] = Field(default_factory=list)
     intranet: Intranet = Field(default_factory=Intranet)
     policy: Policy = Field(default_factory=Policy)
     limits: Limits = Field(default_factory=Limits)
@@ -297,6 +323,12 @@ def load_settings(path: Path | None = None) -> Settings:
             if api.name not in names:
                 api.managed = True
                 settings.apis.append(api)
+        names = {m.name for m in settings.mcp_servers}
+        for item in conn.get("mcp_servers") or []:
+            srv = McpServer.model_validate(item)
+            if srv.name not in names:   # 이름이 겹치면 settings.yaml 쪽이 우선
+                srv.managed = True
+                settings.mcp_servers.append(srv)
         for rule in conn.get("allow_private_hosts") or []:   # 채팅·화면으로 허용한 내부 주소
             if rule not in settings.web.allow_private_hosts:
                 settings.web.allow_private_hosts.append(rule)

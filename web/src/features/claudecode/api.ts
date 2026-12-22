@@ -48,7 +48,12 @@ export const ccApi = {
   saveSettings: (body: S['CcSettingsUpdate']) => cc(http.PUT(`${P}/settings`, { body })),
   processes: () => cc(http.GET(`${P}/processes`)),
   engineLogin: (engine: 'codex' | 'gemini') => cc(http.POST(`${P}/engines/{engine}/login`, { params: { path: { engine } } })),
-  engineInstall: (engine: 'codex' | 'gemini') => cc(http.POST(`${P}/engines/{engine}/install`, { params: { path: { engine } } })),
+  /** cli='antigravity': Google 의 Antigravity CLI(agy) — 개인 Google 계정은 Gemini CLI 가 막혀 이것으로 쓴다 */
+  engineInstall: (engine: 'codex' | 'gemini', cli: '' | 'antigravity' = '') =>
+    cc(http.POST(`${P}/engines/{engine}/install`, { params: { path: { engine }, query: { cli } } })),
+  /** Gemini API 키 (저장만 — 서버가 돌려주지 않는다) */
+  saveGeminiKey: (key: string) => cc(http.PUT(`${P}/engines/gemini/api-key`, { body: { key } })),
+  deleteGeminiKey: () => cc(http.DELETE(`${P}/engines/gemini/api-key`)),
   terminate: (registry_id: number) => cc(http.POST(`${P}/processes/{registry_id}/terminate`, { params: { path: { registry_id } } })),
   projects: () => cc(http.GET(`${P}/projects`)),
   createProject: (path: string, name?: string) => cc(http.POST(`${P}/projects`, { body: { path, name: name || null } })),

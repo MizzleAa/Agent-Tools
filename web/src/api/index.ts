@@ -136,6 +136,13 @@ export const api = {
       unwrap(http.PUT('/api/v1/apis/{name}/credentials', { ...p({ name }), body })),
     loginCheck: (name: string) => unwrap(http.POST('/api/v1/apis/{name}/login-check', p({ name }))),
   },
+  /** MCP 서버 — 에이전트가 도구를 빌려 쓰는 서버 (에이전트 = MCP 의 바깥쪽) */
+  mcp: {
+    add: (body: S['McpServerBody']) => unwrap(http.POST('/api/v1/mcp-servers', { body })),
+    update: (name: string, body: S['McpServerBody']) => unwrap(http.PUT('/api/v1/mcp-servers/{name}', { ...p({ name }), body })),
+    remove: (name: string) => unwrap(http.DELETE('/api/v1/mcp-servers/{name}', p({ name }))),
+    test: (name: string) => unwrap(http.POST('/api/v1/mcp-servers/{name}/test', p({ name }))),
+  },
   hosts: {
     add: (rule: string) => unwrap(http.POST('/api/v1/hosts', { body: { rule } })),
     remove: (rule: string) => unwrap(http.DELETE('/api/v1/hosts', { params: { query: { rule } } })),

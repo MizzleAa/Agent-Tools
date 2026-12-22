@@ -92,8 +92,8 @@ def bundle() -> sc.SettingsBundle:
     return sc.SettingsBundle(
         profiles=[profile_entry(n) for n in list_profiles()],
         workflows=[workflow_entry(n) for n in workflows.list_workflows()],
-        harnesses=[sc.HarnessInfo(id=h.id, title=h.title, kind=h.kind, companies=h.companies, roles=h.roles)
-                   for h in harness.list_scopes()],
+        harnesses=[sc.HarnessInfo(id=h.id, title=h.title, kind=h.kind, companies=h.companies, roles=h.roles,
+                                  mcp=harness.mcp_names([h.id])) for h in harness.list_scopes()],
         blocks=[sc.BlockInfo(id=b.id, title=b.title, description=b.description, text=b.text, default=b.default,
                              dynamic=b.dynamic, custom=b.default is None and not b.dynamic, modified=b.modified,
                              used_by=used.get(b.id, [])) for b in p.blocks.values()],
@@ -121,4 +121,6 @@ def bundle() -> sc.SettingsBundle:
         max_tools=MAX_TOOLS,
         max_nodes=workflows.MAX_NODES,
         context_length=s.backend.context_length,
+        mcp_servers=[sc.McpChoice(name=m.name, title=m.title, description=m.description, enabled=m.enabled)
+                     for m in s.mcp_servers],
     )

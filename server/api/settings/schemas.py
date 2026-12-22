@@ -262,6 +262,15 @@ class HarnessInfo(ApiModel):
     kind: str = Field(description="company(회사) · project(프로젝트)")
     companies: list[str]
     roles: list[str] = Field(description="이 하네스의 용도 — 워크플로 노드에서 이 하네스를 고르면 용도 목록에 더해진다")
+    mcp: list[str] = Field(default=[], description="이 하네스를 쓰는 실행에 붙는 MCP 서버 (AGENT.md 머리말 mcp:)")
+
+
+class McpChoice(ApiModel):
+    """용도의 도구로 고를 수 있는 MCP 서버 — 용도 tools 에 'mcp__<name>' 으로 넣으면 그 서버 도구 전부가 붙는다."""
+    name: str
+    title: str = ""
+    description: str = ""
+    enabled: bool = True
 
 
 class SettingsBundle(ApiModel):
@@ -281,3 +290,4 @@ class SettingsBundle(ApiModel):
     max_tools: int
     max_nodes: int
     context_length: int
+    mcp_servers: list[McpChoice] = []

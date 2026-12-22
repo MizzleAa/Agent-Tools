@@ -9,11 +9,16 @@ config/user_secrets.yaml
 config/access.yaml
 # 화면·채팅으로 등록한 사내 사이트·API 목록 (PC 마다 다르고 사내 주소가 들어간다 — 없으면 빈 목록으로 시작)
 config/connections.yaml
+# 하네스 (회사·프로젝트 지침 · 자료 — 회사 내용이라 공개 저장소에 올리지 않는다)
+harness/
+harnesses/
 .env
 *.log
 # Claude Code 가 PC 마다 만드는 파일 (.claude/work 진행표·조사 기록은 올린다)
 .claude/settings.local.json
 .claude/scheduled_tasks.lock
+# 진행표에 못 쓰는 사내 세부 (이름·주소·계정·시험 결과)
+.claude/work/*.local.md
 models/*.gguf
 runtime/
 workspace/*

@@ -9,7 +9,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import Field
 
-from agent import accounts, connections, crawler, providers
+from agent import accounts, connections, crawler, mcp, providers
 from agent.config import get_secret, managed_hosts, model_file_state
 from agent.index import DocIndex
 from agent.runtime import health, props
@@ -105,10 +105,31 @@ class HostInfo(ApiModel):
     registered: bool = False   # 등록된 API·사이트라 자동 허용된 것 (지울 수 없음)
 
 
+class McpServerInfo(ApiModel):
+    name: str
+    title: str = ""
+    description: str = ""
+    transport: Literal["stdio", "http"]
+    command: str = ""
+    args: list[str] = []
+    cwd: str = ""
+    env: dict[str, str] = Field(default={}, description="관리자에게만 (비밀 값은 '${secret:이름}' 으로 적혀 있다)")
+    url: str = ""
+    headers: dict[str, str] = Field(default={}, description="관리자에게만")
+    api: str = ""
+    enabled: bool
+    timeout: float
+    read_tools: list[str] = []
+    managed: bool
+    connected: bool = Field(default=False, description="지금 연결이 떠 있는지 (처음 쓸 때 띄운다)")
+    tools: int | None = Field(default=None, description="떠 있으면 도구 수")
+
+
 class IntranetInfo(ApiModel):
     sources: list[SourceInfo]
     apis: list[ApiInfo]
     allowed_hosts: list[HostInfo]
+    mcp_servers: list[McpServerInfo] = []
 
 
 class ModelInfo(ApiModel):
@@ -177,7 +198,7 @@ class ModelChoiceOut(ApiModel):
 
 # ───────────────────────── 상태
 
-def _intranet_status(s) -> IntranetInfo:
+def _intranet_status(s, admin: bool = True) -> IntranetInfo:
     index_path = s.data_path / "index.db"
     stats: dict[str, Any] = {}
     if index_path.exists():
@@ -204,7 +225,12 @@ def _intranet_status(s) -> IntranetInfo:
     hosts = [HostInfo(rule=r, managed=r in managed) for r in s.web.allow_private_hosts]
     hosts += [HostInfo(rule=r, managed=False, registered=True) for r in s.registered_hosts()
               if r not in s.web.allow_private_hosts]
-    return IntranetInfo(sources=sources, apis=apis, allowed_hosts=hosts)
+    live = {c["name"]: c for c in mcp.hub.status() if c["alive"]}
+    servers = [McpServerInfo(**m.model_dump(exclude={"env", "headers"}), managed=m.managed,
+                             env=m.env if admin else {}, headers=m.headers if admin else {},
+                             connected=m.name in live, tools=live[m.name]["tools"] if m.name in live else None)
+               for m in s.mcp_servers]
+    return IntranetInfo(sources=sources, apis=apis, allowed_hosts=hosts, mcp_servers=servers)
 
 
 def _gpu() -> GpuInfo | None:
@@ -245,7 +271,7 @@ def status() -> SystemStatus:
         allowed_dirs=[AllowedDir(path=str(s.path(d.path)), mode=d.mode) for d in s.allowed_dirs],
         limits=s.limits.model_dump(),
         web=WebInfo(provider=s.web.search_provider, regions=s.web.regions),
-        intranet=_intranet_status(s),
+        intranet=_intranet_status(s, accounts.is_admin(who)),
         models=[ModelInfo(name=m.name, note=m.note, file=str(s.path(m.file)), state=model_file_state(s.path(m.file)),
                           size_gb=round(s.path(m.file).stat().st_size / 2**30, 1) if s.path(m.file).exists() else None,
                           active=m.name == s.backend.model) for m in s.models],

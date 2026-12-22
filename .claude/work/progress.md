@@ -83,7 +83,9 @@ Agent-Tools = github.com/MizzleAa/Agent-Tools 빈 clone (main, 커밋 없음). �
 - [x] 정상 동작 확인: pytest 664 통과 · vitest 26 · tsc · build · 서버 켜기(작업 스케줄러, 03:13) · 화면(8766) · 모델 서버(health ok) · CLI 3종 감지
 - [x] 불필요한 것 지우기 (코드 폴더 __pycache__ · .pytest_cache — workspace/ 는 사용자 작업 결과라 그대로)
 - [x] git: .gitignore 정리(connections.yaml · .claude 잠금/로컬 설정 · *.log · .env) · 사내 IP/시스템 이름 가림 · 첫 커밋 e6c572a (312개, 12MB)
-- [ ] 새로 clone 해서 pytest 전체 (스크래치 clone_check) → push 는 사용자 확인 뒤
+- [x] push (11-14 사용자 확인 · collaborator 초대 뒤, main = b2e2d23) — 앞으로는 브랜치 → PR
+- [x] 새로 clone 해서 pytest 전체 — 1개 실패(개발 규격 사본 비교가 줄 끝 CRLF 에 걸림) → 브랜치 fix/standards-test-line-endings
+      PR 대기 (clone 에서 667 통과). 합친 뒤 이 PC 에서 git pull
 - [ ] 옛 폴더 C:\workspace\Agent 정리 (사용자 확인 뒤) · 보고
 
 ---
@@ -102,3 +104,50 @@ CLI 명령(그대로 CLI 로 보냄) + 웹 명령(입력창 선택 칸 바꾸기
 - [x] 확인: pytest 667 통과 · vitest 33 · tsc · build · 시험 서버(8766) 화면 (로컬 · Claude 실제 CLI 목록 · Codex · 하네스 명령 펼쳐 보내기 · /stop · /usage · /context)
       · 관리 서버 재시작 12:51 (실행·CLI 세션 없음 확인, auth/me 200 · llama ok)
 - [x] 보고 · 설명서/README · cron 지우기 — 끝 (2026-11-14 12:55)
+
+---
+
+# CI/CD + 로드맵 7·9·10 (2026-11-14 요청: "마저 이어서 진행하고 ci/cd 기능도 — 모델 업로드보단 tdd 로")
+
+작업 방식: 작업마다 브랜치 → 테스트 먼저(TDD) → push → GitHub Actions 초록 → PR 링크 (사용자가 합침). main 에 바로 올리지 않는다.
+(README 로드맵 8 '프로필 편집 화면'은 이미 됨 — 설정 · 프롬프트 › 용도. 10 의 MoE 모델(qwen3.6-35b-a3b)도 됨 → eval 15개만 남음)
+
+- [x] CI/CD (ci/github-actions) — Actions 초록 (테스트 격리 고침: 사용자 폴더 · 셸 5.1 고정 · node 시간 제한): .github/workflows/ci.yml (windows · pytest + web tsc/vitest/build/계약), release.yml (태그 v* → 모델 없는 코드 zip + Release), README 'CI/CD · TDD' — Actions 초록 확인 → PR
+- [x] 7 문서 Q&A (feat/doc-qa, CI 초록 — 진짜 Qwen3-Embedding 으로 거리 재서 컷오프 · 조사 떼기): 임베딩(Qwen3-Embedding-0.6B, llama-server --embedding, CPU) + sqlite-vec + FTS5 하이브리드, 문서 색인 도구 · 검색 도구 · 용도, 임베딩 없으면 낱말 검색으로 — 테스트 먼저
+- [x] 9 예약 실행 (feat/schedules, 화면 확인 · CI 초록): apscheduler, 예약 저장 · API · 대화 화면에서 예약 (/schedule · 사이드바 목록) — 테스트 먼저
+- [x] 10 eval 15개 (feat/eval-15, CI 초록 — qwen3.5-9b 13/15, fix_bug · write_script 는 coder 규격 과잉): 과제 10개 더 + 과제 파일 검사 테스트, README 로드맵 갱신 (8 · 10 완료 표시)
+- [x] 보고 (11-14 17:55). 작업 폴더는 main 으로 되돌리고 web 다시 빌드
+- [ ] 사용자 몫: PR 순서대로 합치기 ci/github-actions → feat/doc-qa → feat/schedules → feat/eval-15 (+ fix/standards-test-line-endings)
+      → 합친 뒤: git pull · web build · 실서버 재시작(CLI 대화 없을 때) · 옛 폴더 정리(확인 뒤)
+
+---
+
+# MCP 바깥쪽(클라이언트) + 사내 API 요청 수행 + Gemini 로그인 오류 (2026-12-22 요청)
+
+요청: "로컬 에이전트를 MCP 의 바깥쪽으로 — 등록해 둔 사내 데이터 관리 API(connections.yaml) 기준으로 사용자 요청을 수행.
+예) '<프로젝트> 2026-12-17~18 에 들어온 데이터를 모아 datasets 만들어줘'. 하네스 먼저 수행 후 진행."
+(도중 요청) "에러 뜨는 것도 해결" = 관리 › 외부 AI 모델 › CLI › Gemini '로그인 실패: This client is no longer supported for Gemini Code Assist for individuals…'
+사내 이름 · 주소 · 계정 · 조사 세부 · 실제 시험 결과는 이 PC 의 `.claude/work/mcp_dldata.local.md` (git 제외) 에.
+
+조사 요약:
+- 사내 API 에 MCP 서버가 없음 → MCP 서버(안쪽)를 공개 저장소 밖(C:\workspace\mcp\…)에 따로 만들고, 에이전트는 MCP 클라이언트(바깥쪽)
+- 사내 API 의 넓은 기간 이미지 검색은 매우 느림 → MCP 서버가 기간을 31일 이하로 제한, 개수(stats) 먼저
+- Gemini: 2026-06-18 부터 Gemini CLI 가 개인 Google 계정(무료·AI Pro·Ultra) 거절 (UNSUPPORTED_CLIENT). 남은 길: Antigravity CLI
+  (`agy`, %LOCALAPPDATA%\agy\bin\agy.exe, `agy acp` = ACP v1, auth: oauth-personal · gemini-api-key · agent-platform) ·
+  Gemini CLI + 유료 GEMINI_API_KEY · Code Assist Standard/Enterprise
+- mcp 파이썬 SDK 2.3.0 이 이미 .venv 에 있음 (claude-agent-sdk 의존) — Client(stdio/URL/in-process), MCPServer
+
+작업 방식: 브랜치 feat/mcp-client (feat/eval-15 위에 쌓음 — 앞 PR 들이 아직 안 합쳐짐), 테스트 먼저, 끝나면 작업 폴더 main 으로 되돌리기.
+사내 주소·계정·회사 하네스 내용은 커밋 금지 (harness/ · harnesses/ · .claude/work/*.local.md 는 .gitignore).
+
+- [x] 1 하네스 먼저: harnesses/<프로젝트> — AGENT.md(프로젝트 지침, mcp: [서버]) · agents/dataset.md(용도) · commands/데이터셋.md · 자료/개념.md
+- [x] 2 MCP 클라이언트 (바깥쪽): config.McpServer + connections.yaml mcp_servers · agent/mcp.py (Hub: 백그라운드 이벤트 루프, stdio·HTTP, 연결 유지·재연결,
+      도구 목록 캐시, call) · 도구 이름 mcp__<서버>__<도구> · 권한(readOnlyHint → read, 아니면 send=승인) · 루프에 붙이기(용도 tools 의 mcp__…, 하네스 mcp:)
+      · 시스템 지침에 MCP 서버 안내 · 테스트(가짜 MCP 서버 tests/fake_mcp_server.py)
+- [x] 3 MCP 서버 (안쪽): 사내 데이터 관리 MCP 서버 — 공개 저장소 밖, 도구: 프로젝트 · 이미지 개수/찾기 · 데이터셋 목록/상세/만들기 · 이미지 붙이기
+- [x] 4 API · 화면: /api/v1/mcp-servers (추가·고치기·삭제·연결 시험), 상태 · 연결 'MCP 서버' 카드, 용도 도구에 MCP 서버, 계약 export + gen:api
+- [x] 5 CLI 엔진에도 같은 MCP 서버 (Claude SDK mcp_servers · ACP session/new mcpServers · Codex config mcp_servers.*)
+- [x] 6 Gemini 오류: UNSUPPORTED_CLIENT 감지 → 한국어 안내 · 상태 '연결됨' 대신 '개인 계정 막힘' · Antigravity CLI(agy acp) 찾기·설치·로그인·대화 ·
+      API 키 저장(GEMINI_API_KEY) — 시험 서버에서 실제 Gemini CLI 오류로 감지 확인
+- [ ] 7 확인: pytest 전체 · vitest · tsc · build · 실제 모델 요청 시험(완료 — local.md) · 실제로 만들기는 사용자 확인 뒤
+- [ ] 8 보고 · README · push · PR 링크 · 작업 폴더 main(+ web 다시 빌드) · 시험 서버 정리 · cron 지우기
