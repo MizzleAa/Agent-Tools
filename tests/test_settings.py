@@ -28,7 +28,7 @@ REAL_CONFIG = Path(__file__).resolve().parent.parent / "config"
 def cfg(tmp_path, monkeypatch):
     """진짜 config 를 임시 폴더에 복사하고 모든 경로를 그쪽으로 돌린다."""
     root = tmp_path / "config"
-    shutil.copytree(REAL_CONFIG, root, ignore=shutil.ignore_patterns("secrets.yaml", "connections.yaml", "prompts.yaml"))
+    shutil.copytree(REAL_CONFIG, root, ignore=shutil.ignore_patterns("*secrets.yaml", "access.yaml", "connections.yaml", "prompts.yaml"))   # 비밀값(공용 · 사용자별)은 복사하지 않는다
     monkeypatch.setattr(config, "CONFIG_DIR", root)
     monkeypatch.setattr(config, "CONNECTIONS_FILE", root / "connections.yaml")
     monkeypatch.setattr(config, "SECRETS_FILE", root / "secrets.yaml")
