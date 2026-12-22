@@ -15,6 +15,7 @@ import { ccProblem, EFFORT_LABELS, harnessChoices, hasRole, HarnessSelect, model
 import { cliCommands, harnessCommands, mergeCommands, type SlashCommand, templateCommands } from '@/features/chat/slash';
 import { useSlash } from '@/features/chat/SlashMenu';
 import { useUi } from '@/ui/UiProvider';
+import { useFollow } from '@/ui/useFollow';
 import { ccApi, type CliCommand } from './api';
 import { InstructionsView } from './InstructionsView';
 import { connectEvents, disconnectEvents, importExternal, interrupt, loadExternal, openSession, patchSession, sendTo, startAuto, startProcess,
@@ -45,8 +46,7 @@ export function CcChatView({ sessionId }: { sessionId: string | null }) {
   const [text, setText] = useState(() => (location.state as { draft?: string } | null)?.draft ?? '');   // 하네스 맵 · 파일 탐색기에서 채워 온 글
   const [files, setFiles] = useState<File[]>([]);
   const [sending, setSending] = useState(false);
-  const scroller = useRef<HTMLDivElement>(null);
-  const stick = useRef(true);
+  const { box: scroller, onScroll, follow } = useFollow(chat);   // 가장 최근 내용을 따라간다 (이미지가 늦게 떠도)
   const fileInput = useRef<HTMLInputElement>(null);
   const ta = useRef<HTMLTextAreaElement>(null);
   const running = chat.turn !== null || Boolean(session?.busy);
@@ -69,23 +69,15 @@ export function CcChatView({ sessionId }: { sessionId: string | null }) {
   useEffect(() => { if (!sessionId && projectId) void loadExternal(projectId); }, [sessionId, projectId]);
 
   useLayoutEffect(() => {
-    const el = scroller.current;
-    if (el && stick.current) el.scrollTop = el.scrollHeight;
-  }, [chat]);
-  useLayoutEffect(() => {
     const el = ta.current;
     if (el) { el.style.height = 'auto'; el.style.height = `${Math.min(el.scrollHeight, 240)}px`; }
   }, [text]);
-  const onScroll = () => {
-    const el = scroller.current;
-    if (el) stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 240;
-  };
 
   const model = chosen?.model ?? '';
   const send = useCallback(async (msg = text, role = ccProfile) => {   // role: 명령이 정한 용도 (새 대화만 — 대화 중에는 시작할 때 용도 그대로)
     if (running || sending || (!msg.trim() && !files.length)) return;
     if (problem) return;
-    stick.current = true;
+    follow();
     setSending(true);
     try {
       if (sessionId) {

@@ -48,6 +48,7 @@ function Items({ items, turn, live }: { items: Item[]; turn: TurnModel; live: bo
           case 'tool': return <ToolView key={it.key} item={it} runId={turn.runId} live={live} />;
           case 'note': return <div key={it.key} className="loop-note" title={it.injected}>↺ {it.message}</div>;
           case 'error': return <div key={it.key} className="notice error"><span className="msg">{it.message}</span></div>;
+          case 'images': return <ImageGallery key={it.key} runId={turn.runId} images={it.images} />;
           case 'strip': return <WorkflowStrip key={it.key} turn={turn} />;
           case 'node': return <NodeView key={it.key} node={it} turn={turn} live={live} />;
         }

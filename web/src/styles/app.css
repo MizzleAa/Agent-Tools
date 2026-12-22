@@ -286,6 +286,7 @@ pre.block {
 .composer-bar .ghost-select { min-width: 0; flex: none; text-overflow: ellipsis; field-sizing: content; }   /* 가장 긴 항목 말고 고른 값만큼만 (보내기 버튼이 줄을 넘지 않게) */
 .send-btn { flex: none; }
 .composer-bar .spacer { flex: 1; }
+.composer-bar .spacer + * { margin-left: auto; }   /* 줄이 바뀌어도 결과 · 보내기는 오른쪽 끝에 */
 .ghost-select {
   appearance: none; -webkit-appearance: none; border: 0; background: none; color: var(--muted);
   font: 13px var(--font-ui); padding: 5px 10px; border-radius: 8px; cursor: pointer; max-width: 200px;

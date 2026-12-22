@@ -15,6 +15,7 @@ export type Item =
   | ToolItem
   | { kind: 'note'; key: string; message: string; injected: string }
   | { kind: 'error'; key: string; message: string }
+  | { kind: 'images'; key: string; images: ImageEntry[] }
   | { kind: 'strip'; key: string }
   | NodeItem;
 
@@ -29,7 +30,7 @@ export interface TurnModel {
   workdir: string;
   workflow?: { name: string; nodes: { id: string; title: string; profile: string; after: string[] }[]; state: Record<string, NodeState> };
   items: Item[];
-  images: ImageEntry[];
+  images: ImageEntry[];   // 답 아래에 붙일 것 — 이미지를 받은 뒤 다른 도구를 더 썼으면 여기가 아니라 items 의 그 자리에 있다
   final?: EventOf<'Final'>;
 }
 
@@ -73,6 +74,11 @@ export function buildTurn(events: RunEvent[]): TurnModel {
         if (ev.tool_calls?.length && ev.content) target.push({ kind: 'interim', key: `${key}-c`, text: ev.content });
         break;
       case 'ToolCall': {
+        if (!model.workflow && model.images.length) {   // 이미지 뒤로 일이 이어진다 → 이미지는 받은 자리에 (이 도구와 함께 온 글보다 앞)
+          const said = target.at(-1)?.kind === 'interim' && events[i - 1]?.type === 'LLMCall' ? 1 : 0;
+          target.splice(target.length - said, 0, { kind: 'images', key: `${key}-i`, images: model.images });
+          model.images = [];
+        }
         const item: ToolItem = { kind: 'tool', key, call: ev };
         tools.set(ev.call_id, item);
         target.push(item);
@@ -107,7 +113,11 @@ export function buildTurn(events: RunEvent[]): TurnModel {
         break;
     }
   });
-  model.images = collapseImages(model.images);
+  // 같은 이미지의 여러 시도는 자리가 달라도 통틀어 하나만
+  const placed = model.items.filter((it) => it.kind === 'images');
+  const keep = new Set(collapseImages([...placed.flatMap((it) => it.images), ...model.images]));
+  for (const it of placed) it.images = it.images.filter((im) => keep.has(im));
+  model.images = model.images.filter((im) => keep.has(im));
   return model;
 }
 

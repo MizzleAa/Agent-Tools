@@ -1,6 +1,6 @@
 // 대화 화면. 주소 /  = 새 작업, /c/<첫 실행 id> = 그 대화 (이어서 한 실행들을 차례로 보여 준다)
 // 모델이 CLI · Claude Code 면 같은 자리에 CLI 대화 화면(features/claudecode)을 그린다: / = 새 대화, /cc/<세션 id> = 그 세션
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { api, type EventOf, type RunEvent, type Schemas } from '@/api';
 import { firstLine, greeting } from '@/lib/format';
@@ -13,6 +13,7 @@ import { useApp } from '@/state/AppState';
 import { useAuth } from '@/state/Auth';
 import { useTitle } from '@/state/title';
 import { useUi } from '@/ui/UiProvider';
+import { useFollow } from '@/ui/useFollow';
 import { useWorkBase } from './BaseDirSelect';
 import { Composer, type ComposerOptions } from './Composer';
 import { ModelBanner } from './ModelBanner';
@@ -41,8 +42,7 @@ function AgentChatView() {
   const skipLoad = useRef<string | null>(null);
   const restored = useRef(false);
   const sources = useRef(new Map<string, EventSource>());
-  const scroller = useRef<HTMLDivElement>(null);
-  const stick = useRef(true);
+  const { box: scroller, onScroll, follow: followDown } = useFollow(turns, rootId);   // 가장 최근 내용을 따라간다 (이미지가 늦게 떠도)
   const location = useLocation();
   // 파일 탐색기의 '이 파일로 작업 시키기': 새 작업 입력창에 경로를 채워 둔다 (보내기는 사용자가)
   const [text, setText] = useState(() => (location.state as { draft?: string } | null)?.draft ?? '');
@@ -114,16 +114,6 @@ function AgentChatView() {
     if (t) navigate(`/c/${t.root.id}`);
   }, [app.status, app.threads, rootId, navigate]);
 
-  // ───────── 스크롤: 맨 아래를 보고 있었으면 새 내용도 따라간다
-  useLayoutEffect(() => {
-    const el = scroller.current;
-    if (el && stick.current) el.scrollTop = el.scrollHeight;
-  }, [turns]);
-  const onScroll = () => {
-    const el = scroller.current;
-    if (el) stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 240;
-  };
-
   // ───────── 보내기 · 중지
   const send = async (msg = text, extra: ContinueOptions = {}) => {
     if (current || !msg.trim()) return;
@@ -144,7 +134,7 @@ function AgentChatView() {
     try {
       const { run_id } = await api.runs.start(body);
       setText('');
-      stick.current = true;
+      followDown();
       setTurns((ts) => [...ts, { runId: run_id, events: [], live: true }]);
       follow(run_id);
       if (!rootId) { skipLoad.current = run_id; navigate(`/c/${run_id}`); }
